@@ -11,6 +11,8 @@ builder.Logging.AddConsole();
 
 builder.Services.Configure<ConfigOptions>(builder.Configuration.GetSection("Config"));
 builder.Services.AddSingleton<IMetricsService, MetricsService>();
+builder.Services.AddSingleton<IGeoIpDatabase, GeoIpDatabase>();
+builder.Services.AddSingleton<ClientCountries>();
 builder.Services.AddSingleton<WebSocketHandler>();
 builder.Services.AddSingleton<IRendezVousServer, RendezVousServer>();
 

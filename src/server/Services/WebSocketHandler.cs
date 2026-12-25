@@ -27,16 +27,18 @@ namespace MegabonkTogether.Server.Services
         private readonly ILogger<WebSocketHandler> logger;
         private readonly IMetricsService metricsService;
         private readonly IRendezVousServer rendezVousServer;
+        private readonly ClientCountries clientCountries;
         private readonly object queueLock = new();
 
         private DateTime? queueStartTime;
         private DateTime? queueDeadline;
 
-        public WebSocketHandler(ILogger<WebSocketHandler> logger, IMetricsService metricsService, IRendezVousServer rendezVousServer)
+        public WebSocketHandler(ILogger<WebSocketHandler> logger, IMetricsService metricsService, IRendezVousServer rendezVousServer, ClientCountries clientCountries)
         {
             this.logger = logger;
             this.metricsService = metricsService;
             this.rendezVousServer = rendezVousServer;
+            this.clientCountries = clientCountries;
             metricsService.RegisterConnectedClientsProvider(() => clients.Count);
             metricsService.RegisterLobbiesProvider(() =>
             {
@@ -122,26 +124,29 @@ namespace MegabonkTogether.Server.Services
             foreach (var client in disconnectedClients)
             {
                 randomQueue.TryRemove(client.Id, out _);
-                logger.LogInformation($"Client {client.Id} removed from queue due to disconnection, queue size: {randomQueue.Count}");
+                logger.LogInformation($"Client {client.Label} removed from queue due to disconnection, queue size: {randomQueue.Count}");
             }
         }
 
         public async Task HandleRandomClientAsync(WebSocket ws, string? remoteAddress, int remoteWSPort, bool enabledSharedExperience, CancellationToken token)
         {
             var id = ConnectionIdPool.NewId();
+            clientCountries.Add(id, remoteAddress);
+            var label = clientCountries.LabelOf(id);
 
             var client = new ClientInfo
             {
                 Socket = ws,
                 QueueId = "random",
                 Id = id,
+                Label = label,
                 EnabledSharedExperience = enabledSharedExperience
             };
 
             clients[id] = client;
             metricsService.ClientConnected(remoteAddress);
 
-            logger.LogInformation($"Client connected (random): {id}");
+            logger.LogInformation($"Client connected (random): {label}");
 
             var buffer = new byte[4096];
 
@@ -162,12 +167,12 @@ namespace MegabonkTogether.Server.Services
                         break;
 
                     var msg = MemoryPackSerializer.Deserialize<IWsMessage>(buffer.AsSpan(0, result.Count));
-                    logger.LogInformation($"Received message from {id}: {msg}");
+                    logger.LogInformation($"Received message from {label}: {msg}");
 
                     switch (msg)
                     {
                         case ClientReadyMessage readyMsg:
-                            logger.LogInformation($"Client {id} ready");
+                            logger.LogInformation($"Client {label} ready");
                             AddToQueue(client);
                             break;
                         case RunStatistics runStats:
@@ -186,17 +191,18 @@ namespace MegabonkTogether.Server.Services
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, $"Client error for {id}");
+                logger.LogError(ex, $"Client error for {label}");
             }
             finally
             {
-                logger.LogInformation($"Client disconnected: {id}");
+                logger.LogInformation($"Client disconnected: {label}");
                 clients.TryRemove(id, out _);
                 rendezVousServer.CleanRelaySession(id);
 
                 randomMatchHosts.TryRemove(id, out _);
 
                 RemoveFromQueue(client);
+                clientCountries.Remove(id);
                 ConnectionIdPool.Release(id);
 
                 if (ws.State == WebSocketState.Open)
@@ -226,6 +232,8 @@ namespace MegabonkTogether.Server.Services
             CancellationToken token)
         {
             var id = ConnectionIdPool.NewId();
+            clientCountries.Add(id, remoteAddress);
+            var label = clientCountries.LabelOf(id);
             string roomCode = code.ToUpperInvariant();
 
             if (role == Role.Host)
@@ -238,6 +246,7 @@ namespace MegabonkTogether.Server.Services
                 Socket = ws,
                 QueueId = roomCode,
                 Id = id,
+                Label = label,
                 Role = role,
                 Name = name,
                 EnabledSharedExperience = enabledSharedExperience
@@ -247,7 +256,7 @@ namespace MegabonkTogether.Server.Services
             metricsService.ClientConnected(remoteAddress);
 
 
-            logger.LogInformation($"Client connected (friendlies): {id}, role: {role}, code: {roomCode}");
+            logger.LogInformation($"Client connected (friendlies): {label}, role: {role}, code: {roomCode}");
 
             try
             {
@@ -270,11 +279,11 @@ namespace MegabonkTogether.Server.Services
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, $"Friendlies client error for {id}");
+                logger.LogError(ex, $"Friendlies client error for {label}");
             }
             finally
             {
-                logger.LogInformation($"Friendlies client disconnected: {id}");
+                logger.LogInformation($"Friendlies client disconnected: {label}");
                 clients.TryRemove(id, out _);
                 rendezVousServer.CleanRelaySession(id);
 
@@ -282,7 +291,7 @@ namespace MegabonkTogether.Server.Services
                 {
                     if (friendliesLobbies.TryGetValue(roomCode, out var lobby))
                     {
-                        logger.LogInformation($"Host {id} disconnected from lobby {roomCode}, notifying {lobby.Clients.Count} clients");
+                        logger.LogInformation($"Host {label} disconnected from lobby {roomCode}, notifying {lobby.Clients.Count} clients");
 
                         IWsMessage hostDisconnectedMsg = new HostDisconnected
                         {
@@ -297,11 +306,11 @@ namespace MegabonkTogether.Server.Services
                                 try
                                 {
                                     await lobbyClient.Socket.SendMessageAsync(hostDisconnectedMsg);
-                                    logger.LogInformation($"Sent host disconnection notification to client {lobbyClient.Id}");
+                                    logger.LogInformation($"Sent host disconnection notification to client {lobbyClient.Label}");
                                 }
                                 catch (Exception ex)
                                 {
-                                    logger.LogError(ex, $"Failed to notify client {lobbyClient.Id} about host disconnection");
+                                    logger.LogError(ex, $"Failed to notify client {lobbyClient.Label} about host disconnection");
                                 }
                             }
                         }
@@ -317,7 +326,7 @@ namespace MegabonkTogether.Server.Services
                     {
                         lobby.Clients.Remove(client);
 
-                        logger.LogInformation($"Client {id} disconnected from lobby {roomCode}, notifying host and {lobby.Clients.Count} other clients");
+                        logger.LogInformation($"Client {label} disconnected from lobby {roomCode}, notifying host and {lobby.Clients.Count} other clients");
 
                         IWsMessage clientDisconnectedMsg = new ClientDisconnected
                         {
@@ -335,13 +344,14 @@ namespace MegabonkTogether.Server.Services
                                 }
                                 catch (Exception ex)
                                 {
-                                    logger.LogError(ex, $"Failed to notify client {otherClient.Id} about client disconnection");
+                                    logger.LogError(ex, $"Failed to notify client {otherClient.Label} about client disconnection");
                                 }
                             }
                         }
                     }
                 }
 
+                clientCountries.Remove(id);
                 ConnectionIdPool.Release(id);
 
                 if (ws.State == WebSocketState.Open)
@@ -369,7 +379,7 @@ namespace MegabonkTogether.Server.Services
                 Seed = (uint)Random.Shared.Next(),
             };
 
-            logger.LogInformation($"Host {host.Id} created lobby with code: {roomCode}");
+            logger.LogInformation($"Host {host.Label} created lobby with code: {roomCode}");
 
             IWsMessage connectedMsg = new MatchmakingServerConnectionStatus
             {
@@ -412,7 +422,7 @@ namespace MegabonkTogether.Server.Services
             // Find host in lobby
             if (!friendliesLobbies.TryGetValue(roomCode, out var lobby))
             {
-                logger.LogWarning($"Client {client.Id} tried to join non-existent room: {roomCode}");
+                logger.LogWarning($"Client {client.Label} tried to join non-existent room: {roomCode}");
                 IWsMessage errorMsg = new MatchmakingServerConnectionStatus
                 {
                     ConnectionId = client.Id,
@@ -427,7 +437,7 @@ namespace MegabonkTogether.Server.Services
             // Reject if game has already started
             if (lobby.GameStarted)
             {
-                logger.LogWarning($"Client {client.Id} tried to join room {roomCode} but game has already started");
+                logger.LogWarning($"Client {client.Label} tried to join room {roomCode} but game has already started");
                 IWsMessage errorMsg = new MatchmakingServerConnectionStatus
                 {
                     ConnectionId = client.Id,
@@ -442,7 +452,7 @@ namespace MegabonkTogether.Server.Services
             //Reject if lobby is full
             if (lobby.Clients.Count >= MaxPlayers - 1)
             {
-                logger.LogWarning($"Client {client.Id} tried to join room {roomCode} but lobby is full");
+                logger.LogWarning($"Client {client.Label} tried to join room {roomCode} but lobby is full");
                 IWsMessage errorMsg = new MatchmakingServerConnectionStatus
                 {
                     ConnectionId = client.Id,
@@ -456,7 +466,7 @@ namespace MegabonkTogether.Server.Services
 
             if (lobby.Host.Socket.State != WebSocketState.Open)
             {
-                logger.LogWarning($"Client {client.Id} tried to join room {roomCode} but host is disconnected");
+                logger.LogWarning($"Client {client.Label} tried to join room {roomCode} but host is disconnected");
                 friendliesLobbies.TryRemove(roomCode, out _);
                 IWsMessage errorMsg = new MatchmakingServerConnectionStatus
                 {
@@ -477,16 +487,16 @@ namespace MegabonkTogether.Server.Services
             };
             await client.Socket.SendMessageAsync(connectedMsg);
 
-            logger.LogInformation($"Client {client.Id} joined lobby {roomCode}, creating match with host {lobby.Host.Id}");
+            logger.LogInformation($"Client {client.Label} joined lobby {roomCode}, creating match with host {lobby.Host.Label}");
 
             lobby.Clients.Add(client);
 
-            logger.LogInformation($"Friendlies match created: host={lobby.Host.Id}, client={client.Id}, seed={lobby.Seed}");
+            logger.LogInformation($"Friendlies match created: host={lobby.Host.Label}, client={client.Label}, seed={lobby.Seed}");
 
             var shouldDelayHost = lobby.Clients.Count == 1 && rendezVousServer.HoldHostWithSpentRelayRetry(lobby.Host.Id);
             if (shouldDelayHost)
             {
-                logger.LogInformation($"Host {lobby.Host.Id} already used its relay retry, delaying its match info");
+                logger.LogInformation($"Host {lobby.Host.Label} already used its relay retry, delaying its match info");
             }
 
             var matchMsg = BuildMatchInfo(lobby);
@@ -512,7 +522,7 @@ namespace MegabonkTogether.Server.Services
                     break;
 
                 var msg = MemoryPackSerializer.Deserialize<IWsMessage>(buffer.AsSpan(0, result.Count));
-                logger.LogInformation($"Received message from client {client.Id}: {msg}");
+                logger.LogInformation($"Received message from client {client.Label}: {msg}");
 
                 switch (msg)
                 {
@@ -552,7 +562,7 @@ namespace MegabonkTogether.Server.Services
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, $"Failed to send match info to {target.Id}");
+                logger.LogError(ex, $"Failed to send match info to {target.Label}");
             }
         }
 
@@ -570,7 +580,7 @@ namespace MegabonkTogether.Server.Services
             {
                 if (randomQueue.ContainsKey(client.Id))
                 {
-                    logger.LogWarning($"Client {client.Id} is already in queue");
+                    logger.LogWarning($"Client {client.Label} is already in queue");
                     return;
                 }
 
@@ -578,7 +588,7 @@ namespace MegabonkTogether.Server.Services
                 var queueCount = randomQueue.Count;
                 var groupCount = randomQueue.Values.Count(c => c.EnabledSharedExperience == client.EnabledSharedExperience);
 
-                logger.LogInformation($"Client {client.Id} added to queue (sharedExp={client.EnabledSharedExperience}), queue size: {queueCount}, group size: {groupCount}");
+                logger.LogInformation($"Client {client.Label} added to queue (sharedExp={client.EnabledSharedExperience}), queue size: {queueCount}, group size: {groupCount}");
 
                 if (queueStartTime == null)
                 {
@@ -612,7 +622,7 @@ namespace MegabonkTogether.Server.Services
             {
                 randomQueue.TryRemove(client.Id, out _);
 
-                logger.LogInformation($"Client {client.Id} removed from queue, queue size: {randomQueue.Count}");
+                logger.LogInformation($"Client {client.Label} removed from queue, queue size: {randomQueue.Count}");
 
                 if (randomQueue.Count < MinPlayers)
                 {
@@ -670,7 +680,7 @@ namespace MegabonkTogether.Server.Services
             randomMatchHosts[host.Id] = host.EnabledSharedExperience;
             metricsService.MatchCreated(host.EnabledSharedExperience, matchedClients.Count);
 
-            logger.LogInformation($"Match created with {matchedClients.Count} players: {string.Join(",", matchedClients.Select(c => c.Id))}, host: {host.Id}");
+            logger.LogInformation($"Match created with {matchedClients.Count} players: {string.Join(",", matchedClients.Select(c => c.Label))}, host: {host.Label}");
 
             IWsMessage msg = new MatchInfo
             {
@@ -694,7 +704,7 @@ namespace MegabonkTogether.Server.Services
                     }
                     catch (Exception ex)
                     {
-                        logger.LogError(ex, $"Failed to send match info to {c.Id}");
+                        logger.LogError(ex, $"Failed to send match info to {c.Label}");
                     }
                 }
             }
