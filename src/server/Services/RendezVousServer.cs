@@ -107,6 +107,7 @@ namespace MegabonkTogether.Server.Services
         private NetManager udpServer;
         private EventBasedNetListener listener;
         private readonly ILogger<RendezVousServer> logger;
+        private readonly ClientCountries clientCountries;
 
         private readonly ConcurrentDictionary<string, HostInfo> registeredHosts = new();
         private readonly ConcurrentDictionary<string, ConcurrentBag<PendingClient>> pendingClients = new();
@@ -132,9 +133,10 @@ namespace MegabonkTogether.Server.Services
         private static readonly TimeSpan UNBOUND_SESSION_RETENTION = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan RELAY_RETRY_RETENTION = TimeSpan.FromHours(1);
 
-        public RendezVousServer(ILogger<RendezVousServer> logger)
+        public RendezVousServer(ILogger<RendezVousServer> logger, ClientCountries clientCountries)
         {
             this.logger = logger;
+            this.clientCountries = clientCountries;
             InitializeUDPRendezvous();
 
             Task.Run(async () =>
@@ -181,12 +183,10 @@ namespace MegabonkTogether.Server.Services
             {
                 try
                 {
-                    logger.LogInformation($"NAT introduction request from {remoteEndpoint}, token: {token}");
-
                     string[] parts = token.Split('|');
                     if (parts.Length < 3)
                     {
-                        logger.LogWarning($"Invalid token format: {token}");
+                        logger.LogWarning("NAT introduction request rejected: invalid token format");
                         return;
                     }
 
@@ -195,10 +195,10 @@ namespace MegabonkTogether.Server.Services
                     string peerId = parts[2];
                     bool forceRelay = parts.Length > 3 && parts[3] == "force_relay";
 
-                    if (forceRelay)
-                    {
-                        logger.LogInformation($"Force relay mode requested for {role} {peerId}");
-                    }
+                    var requester = role == "host"
+                        ? $"HOST {clientCountries.LabelOf(hostId)}"
+                        : $"CLIENT {clientCountries.LabelOf(peerId)} to HOST {clientCountries.LabelOf(hostId)}";
+                    logger.LogInformation($"NAT introduction request from {requester} (external {GetIpVersion(remoteEndpoint)}, local {GetIpVersion(localEndpoint)}{(forceRelay ? ", force relay" : "")})");
 
                     if (role == "host")
                     {
@@ -211,7 +211,7 @@ namespace MegabonkTogether.Server.Services
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, $"Error processing NAT introduction request: {token}");
+                    logger.LogError(ex, "Error processing NAT introduction request");
                 }
             };
 
@@ -229,7 +229,7 @@ namespace MegabonkTogether.Server.Services
             {
                 if (peerLookup.TryRemove(peer, out var relayPeer))
                 {
-                    logger.LogInformation($"Relay peer {relayPeer.ConnectionId} disconnected ({info.Reason})");
+                    logger.LogInformation($"Relay peer {clientCountries.LabelOf(relayPeer.ConnectionId)} disconnected ({info.Reason})");
                 }
             };
 
@@ -241,7 +241,7 @@ namespace MegabonkTogether.Server.Services
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, $"Error handling connection request from {request.RemoteEndPoint}");
+                    logger.LogError(ex, "Error handling relay connection request");
                     request.Reject();
                 }
             };
@@ -267,13 +267,13 @@ namespace MegabonkTogether.Server.Services
                     }
                     catch (MemoryPackSerializationException)
                     {
-                        logger.LogDebug($"Corrupted packet from {peer.Address}, discarding");
+                        logger.LogDebug($"Corrupted packet from {LabelOfPeer(peer)}, discarding");
                         return;
                     }
 
                     if (envelope == null)
                     {
-                        logger.LogDebug($"Failed to deserialize RelayEnvelope from {peer.Address}");
+                        logger.LogDebug($"Failed to deserialize RelayEnvelope from {LabelOfPeer(peer)}");
                         return;
                     }
 
@@ -290,7 +290,7 @@ namespace MegabonkTogether.Server.Services
                             var netPeer = target.NetPeer;
                             if (netPeer == null)
                             {
-                                logger.LogWarning($"Client NetPeer is null for target {envelope.TargetConnectionId} from host {peer.Address}");
+                                logger.LogWarning($"Client NetPeer is null for target {clientCountries.LabelOf(envelope.TargetConnectionId)} from host {LabelOfPeer(peer)}");
                                 return;
                             }
                             target.NetPeer.Send(envelope.Payload, deliveryMethod);
@@ -306,7 +306,7 @@ namespace MegabonkTogether.Server.Services
                         var netPeer = client.NetPeer;
                         if (netPeer == null)
                         {
-                            logger.LogWarning($"Client NetPeer is null for client {client.ConnectionId} from host {peer.Address}");
+                            logger.LogWarning($"Client NetPeer is null for client {clientCountries.LabelOf(client.ConnectionId)} from host {LabelOfPeer(peer)}");
                             continue;
                         }
 
@@ -315,11 +315,11 @@ namespace MegabonkTogether.Server.Services
                 }
                 catch (MemoryPackSerializationException)
                 {
-                    logger.LogDebug($"Packet corruption detected from {peer.Address}, discarding");
+                    logger.LogDebug($"Packet corruption detected from {LabelOfPeer(peer)}, discarding");
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, $"Unexpected error handling network receive from {peer.Address}");
+                    logger.LogWarning(ex, $"Unexpected error handling network receive from {LabelOfPeer(peer)}");
                 }
             };
 
@@ -339,36 +339,34 @@ namespace MegabonkTogether.Server.Services
 
         private void HandlingConnectionRequest(ConnectionRequest request)
         {
-            logger.LogInformation($"Connection request from {request.RemoteEndPoint}");
-
             var token = request.Data.GetString();
-            logger.LogInformation($"    -> Connection token: {token}");
 
             string[] parts = token.Split('|');
             if (parts.Length < 3)
             {
-                logger.LogWarning($"    -> Invalid token format: {token}, rejecting connection");
+                logger.LogWarning("Relay connection request rejected: invalid token format");
                 request.Reject();
                 return;
             }
 
             var remoteConnectionId = parts[0];
-            var remoteEndpoint = parts[1];
             var mode = parts[2];
 
             if (mode != "RELAY")
             {
-                logger.LogWarning($"    -> Invalid mode: {mode}, expected RELAY, rejecting connection");
+                logger.LogWarning("Relay connection request rejected: invalid mode, expected RELAY");
                 request.Reject();
                 return;
             }
 
             if (!uint.TryParse(remoteConnectionId, out uint connectionId))
             {
-                logger.LogWarning($"    -> Invalid connection ID: {remoteConnectionId}, rejecting connection");
+                logger.LogWarning("Relay connection request rejected: invalid connection ID");
                 request.Reject();
                 return;
             }
+
+            logger.LogInformation($"Relay connection request from {clientCountries.LabelOf(connectionId)} ({GetIpVersion(request.RemoteEndPoint)})");
 
             RelaySession targetSession = null;
             bool isHost = false;
@@ -379,7 +377,7 @@ namespace MegabonkTogether.Server.Services
                 targetSession = session;
                 isHost = true;
                 hostConnectionId = connectionId;
-                logger.LogInformation($"    -> Connection is for HOST {connectionId}");
+                logger.LogInformation($"    -> Connection is for HOST {clientCountries.LabelOf(connectionId)}");
             }
             else
             {
@@ -390,7 +388,7 @@ namespace MegabonkTogether.Server.Services
                         targetSession = sess;
                         isHost = false;
                         hostConnectionId = sess.HostConnectionId;
-                        logger.LogInformation($"    -> Connection is for CLIENT {connectionId} in session {hostConnectionId}");
+                        logger.LogInformation($"    -> Connection is for CLIENT {clientCountries.LabelOf(connectionId)} in session {clientCountries.LabelOf(hostConnectionId)}");
                         break;
                     }
                 }
@@ -398,7 +396,7 @@ namespace MegabonkTogether.Server.Services
 
             if (targetSession == null)
             {
-                logger.LogWarning($"  -> No session found for connection ID {connectionId}, rejecting connection");
+                logger.LogWarning($"  -> No session found for connection ID {clientCountries.LabelOf(connectionId)}, rejecting connection");
                 request.Reject();
                 return;
             }
@@ -411,8 +409,8 @@ namespace MegabonkTogether.Server.Services
                 HostConnectionId = hostConnectionId
             };
 
-            logger.LogInformation($"    -> Accepting connection from {request.RemoteEndPoint} for {(isHost ? "HOST" : "CLIENT")} {connectionId}");
-            request.Accept();
+            var peer = request.Accept();
+            logger.LogInformation($"    -> Accepted connection for {(isHost ? "HOST" : "CLIENT")} {clientCountries.LabelOf(connectionId)} (peer #{peer?.Id})");
         }
 
         private void HandlingRelayBinding(NetPeer peer, NetDataReader reader)
@@ -422,47 +420,47 @@ namespace MegabonkTogether.Server.Services
                 if (peer.ConnectionState == ConnectionState.Connected && peer.Tag == null)
                 {
                     peer.Tag = this;
-                    logger.LogWarning($"Ignoring data from unbound relay peer {peer.Address}:{peer.Port}");
+                    logger.LogWarning($"Ignoring data from unbound relay peer #{peer.Id}");
                 }
                 return;
             }
 
-            logger.LogInformation($"Binding relay connection from {peer.Address}:{peer.Port}");
+            logger.LogInformation($"Binding relay peer #{peer.Id}");
 
             if (!uint.TryParse(connectionIdText, out var connectionId))
             {
-                logger.LogWarning($"    -> Invalid connection ID format: {connectionIdText}");
+                logger.LogWarning("    -> Invalid connection ID format");
                 peer.Disconnect();
                 return;
             }
 
             if (!pendingRelayConnections.TryRemove(connectionId, out var pending))
             {
-                logger.LogWarning($"    -> No pending relay for {connectionId}");
+                logger.LogWarning($"    -> No pending relay for {clientCountries.LabelOf(connectionId)}");
                 peer.Disconnect();
                 return;
             }
 
             if (!sessions.TryGetValue(pending.HostConnectionId, out var pendingSession))
             {
-                logger.LogWarning($"    -> Session for host {pending.HostConnectionId} not found!");
+                logger.LogWarning($"    -> Session for host {clientCountries.LabelOf(pending.HostConnectionId)} not found!");
                 peer.Disconnect();
                 return;
             }
 
             if (pending.IsHost)
             {
-                logger.LogInformation($"    -> Registering HOST {pending.ConnectionId} for relay");
+                logger.LogInformation($"    -> Registering HOST {clientCountries.LabelOf(pending.ConnectionId)} for relay");
                 peerLookup[peer] = pendingSession.Host;
                 var sentCount = pendingSession.BindHost(peer);
                 if (sentCount > 0)
                 {
-                    logger.LogInformation($"    -> Sent {sentCount} pending messages to HOST {pending.ConnectionId}");
+                    logger.LogInformation($"    -> Sent {sentCount} pending messages to HOST {clientCountries.LabelOf(pending.ConnectionId)}");
                 }
             }
             else
             {
-                logger.LogInformation($"    -> Registering CLIENT {pending.ConnectionId} for relay");
+                logger.LogInformation($"    -> Registering CLIENT {clientCountries.LabelOf(pending.ConnectionId)} for relay");
                 if (pendingSession.Clients.TryGetValue(pending.ConnectionId, out var clientPeer))
                 {
                     clientPeer.NetPeer = peer;
@@ -470,7 +468,7 @@ namespace MegabonkTogether.Server.Services
                 }
                 else
                 {
-                    logger.LogWarning($"    -> Client {pending.ConnectionId} not found in session!");
+                    logger.LogWarning($"    -> Client {clientCountries.LabelOf(pending.ConnectionId)} not found in session!");
                     peer.Disconnect();
                 }
             }
@@ -508,7 +506,7 @@ namespace MegabonkTogether.Server.Services
         {
             if (!session.SendToHost(payload, deliveryMethod))
             {
-                logger.LogWarning($"Host {session.HostConnectionId} is not bound yet, enqueuing message for later");
+                logger.LogWarning($"Host {clientCountries.LabelOf(session.HostConnectionId)} is not bound yet, enqueuing message for later");
             }
         }
 
@@ -525,11 +523,11 @@ namespace MegabonkTogether.Server.Services
                 relayRetryUsedHosts[hostId] = DateTime.UtcNow;
             }
 
-            logger.LogInformation($"HOST registered: {hostId} | Local: {localEndpoint} | External: {remoteEndpoint}{(forceRelay ? " | Force Relay: true" : "")}");
+            logger.LogInformation($"HOST registered: {clientCountries.LabelOf(hostId)}");
 
             if (pendingClients.TryGetValue(hostId, out var waitingClients))
             {
-                logger.LogInformation($"Found {waitingClients.Count} pending clients for host {hostId}, connecting them now");
+                logger.LogInformation($"Found {waitingClients.Count} pending clients for host {clientCountries.LabelOf(hostId)}, connecting them now");
 
                 var clientsList = waitingClients.ToList();
 
@@ -542,7 +540,7 @@ namespace MegabonkTogether.Server.Services
             }
             else
             {
-                logger.LogInformation($"No pending clients for host {hostId} yet");
+                logger.LogInformation($"No pending clients for host {clientCountries.LabelOf(hostId)} yet");
             }
         }
 
@@ -550,12 +548,12 @@ namespace MegabonkTogether.Server.Services
         {
             if (registeredHosts.TryGetValue(hostId, out var host) && (forceRelay || !host.AwaitingRegistration))
             {
-                logger.LogInformation($"{hostId} already registered, connecting client {clientId} immediately");
+                logger.LogInformation($"{clientCountries.LabelOf(hostId)} already registered, connecting client {clientCountries.LabelOf(clientId)} immediately");
                 ConnectHostAndClient(hostId, clientId, host, localEndpoint, remoteEndpoint, forceRelay);
             }
             else
             {
-                logger.LogInformation($"HOST {hostId} not found yet, queueing client {clientId}");
+                logger.LogInformation($"HOST {clientCountries.LabelOf(hostId)} not found yet, queueing client {clientCountries.LabelOf(clientId)}");
 
                 var pendingClient = new PendingClient
                 {
@@ -601,14 +599,13 @@ namespace MegabonkTogether.Server.Services
                     return;
                 }
 
-                logger.LogInformation($"  -> Introducing CLIENT {clientId} ({clientExternal}/{clientInternal}) TO HOST {hostId}");
+                logger.LogInformation($"  -> Introducing CLIENT {clientCountries.LabelOf(clientId)} AND HOST {clientCountries.LabelOf(hostId)}{NoteForSamePublicIpIfNeeded(hostExternal, clientExternal)}");
                 udpServer.NatPunchModule.NatIntroduce(
                     clientInternal, clientExternal,
                     hostInternal, hostExternal,
                     pairKey
                 );
 
-                logger.LogInformation($"  -> Introducing HOST {hostId} ({hostExternal}/{hostInternal}) TO CLIENT {clientId}");
                 udpServer.NatPunchModule.NatIntroduce(
                     hostInternal, hostExternal,
                     clientInternal, clientExternal,
@@ -637,7 +634,7 @@ namespace MegabonkTogether.Server.Services
 
         private void UseRelayMode(string hostId, string clientId, IPEndPoint hostExternal, IPEndPoint clientExternal)
         {
-            logger.LogInformation($"  -> Using RELAY mode to connect CLIENT {clientId} ({clientExternal}) TO HOST {hostId} ({hostExternal})");
+            logger.LogInformation($"  -> Using RELAY mode to connect CLIENT {clientCountries.LabelOf(clientId)} ({GetIpVersion(clientExternal)}) TO HOST {clientCountries.LabelOf(hostId)} ({GetIpVersion(hostExternal)}){NoteForSamePublicIpIfNeeded(hostExternal, clientExternal)}");
             var pairKey = $"{hostExternal}_{clientExternal}";
 
             var writerExternal = new NetDataWriter();
@@ -833,7 +830,7 @@ namespace MegabonkTogether.Server.Services
 
             if (sessions.TryRemove(connectionId, out var session))
             {
-                logger.LogInformation($"Cleaning relay session for host {connectionId}");
+                logger.LogInformation($"Cleaning relay session for host {clientCountries.LabelOf(connectionId)}");
 
                 session.PendingToHost.Clear();
 
@@ -852,7 +849,7 @@ namespace MegabonkTogether.Server.Services
                     continue;
                 }
 
-                logger.LogInformation($"Cleaning relay client {connectionId} from host {sess.HostConnectionId}");
+                logger.LogInformation($"Cleaning relay client {clientCountries.LabelOf(connectionId)} from host {clientCountries.LabelOf(sess.HostConnectionId)}");
                 DisconnectRelayPeer(clientPeer);
                 NotifyHostClientLeft(sess, connectionId);
             }
@@ -879,6 +876,21 @@ namespace MegabonkTogether.Server.Services
             peerLookup.TryRemove(peer.NetPeer, out _);
             peer.NetPeer.Disconnect();
             peer.NetPeer = null;
+        }
+
+        private string LabelOfPeer(NetPeer peer)
+        {
+            return peerLookup.TryGetValue(peer, out var relayPeer) ? clientCountries.LabelOf(relayPeer.ConnectionId) : $"unbound peer #{peer.Id}";
+        }
+
+        private static string GetIpVersion(IPEndPoint endpoint)
+        {
+            return endpoint.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? "v6" : "v4";
+        }
+
+        private static string NoteForSamePublicIpIfNeeded(IPEndPoint first, IPEndPoint second)
+        {
+            return first.Address.Equals(second.Address) ? ", same public IP" : "";
         }
     }
 }

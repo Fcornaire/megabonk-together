@@ -43,6 +43,12 @@ The default development profile uses `http://127.0.0.1:5000`.
 
 The UDP relay (rendezvous) server listens on port **5678** by default. Make sure this port is open (UDP) if players need to connect from outside your local network.
 
+### Player Countries (optional)
+
+The server can show each player's country in its logs. Grab GeoLite2 Country database from MaxMind, then set the environment variable `Config__GeoIpDatabasePath` to the path of the `.mmdb` file
+
+This feature includes using GeoLite Data created by MaxMind, available from [https://www.maxmind.com](https://www.maxmind.com)
+
 ## Exposing to the Internet
 
 ### With a Reverse Proxy (recommended)
