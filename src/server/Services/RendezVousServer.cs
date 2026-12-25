@@ -12,6 +12,7 @@ namespace MegabonkTogether.Server.Services
         public IPEndPoint Local;
         public IPEndPoint Remote;
         public DateTime RegisteredAt = DateTime.UtcNow;
+        public bool AwaitingRegistration;
     }
 
     public class PendingClient
@@ -39,18 +40,50 @@ namespace MegabonkTogether.Server.Services
     public class RelaySession
     {
         public uint HostConnectionId;
-        public DateTime CreatedAt = DateTime.UtcNow;
+        public DateTime LastJoinedAt = DateTime.UtcNow;
 
         public RelayPeer Host;
         public ConcurrentDictionary<uint, RelayPeer> Clients = new();
         public ConcurrentQueue<PendingRelayMessage> PendingToHost = new();
+
+        private readonly object hostLock = new();
+
+        public bool SendToHost(byte[] payload, DeliveryMethod deliveryMethod)
+        {
+            lock (hostLock)
+            {
+                if (Host.NetPeer != null)
+                {
+                    Host.NetPeer.Send(payload, deliveryMethod);
+                    return true;
+                }
+
+                PendingToHost.Enqueue(new PendingRelayMessage { Payload = payload, DeliveryMethod = deliveryMethod });
+                return false;
+            }
+        }
+
+        public int BindHost(NetPeer peer)
+        {
+            lock (hostLock)
+            {
+                Host.NetPeer = peer;
+
+                int sent = 0;
+                while (PendingToHost.TryDequeue(out var message))
+                {
+                    peer.Send(message.Payload, message.DeliveryMethod);
+                    sent++;
+                }
+                return sent;
+            }
+        }
     }
 
     public class PendingRelayMessage
     {
         public byte[] Payload;
         public DeliveryMethod DeliveryMethod;
-        public DateTime EnqueuedAt;
     }
 
     public class PendingRelayConnection
@@ -66,6 +99,7 @@ namespace MegabonkTogether.Server.Services
     {
         public int ActiveRelaySessionCount { get; }
         public void CleanRelaySession(uint connectionId);
+        public bool HoldHostWithSpentRelayRetry(uint hostId);
     }
 
     public class RendezVousServer : IRendezVousServer
@@ -82,10 +116,11 @@ namespace MegabonkTogether.Server.Services
         private readonly ConcurrentDictionary<NetPeer, RelayPeer> peerLookup = new();
 
         private readonly ConcurrentDictionary<uint, PendingRelayConnection> pendingRelayConnections = new();
+        private readonly ConcurrentDictionary<string, DateTime> relayRetryUsedHosts = new();
 
         private bool hasStarted = false;
 
-        public int ActiveRelaySessionCount => sessions.Count;
+        public int ActiveRelaySessionCount => sessions.Values.Count(s => !s.Clients.IsEmpty);
 
         private const int RENDEZVOUS_PORT = 5678;
         private const int POOLING_INTERVAL_MS = 5;
@@ -95,6 +130,7 @@ namespace MegabonkTogether.Server.Services
         private static readonly TimeSpan PROCESSED_PAIR_RETENTION = TimeSpan.FromSeconds(45);
         private static readonly TimeSpan PENDING_RELAY_RETENTION = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan UNBOUND_SESSION_RETENTION = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan RELAY_RETRY_RETENTION = TimeSpan.FromHours(1);
 
         public RendezVousServer(ILogger<RendezVousServer> logger)
         {
@@ -243,20 +279,7 @@ namespace MegabonkTogether.Server.Services
 
                     if (!relayPeer.IsHost)
                     {
-                        var netPeer = session.Host.NetPeer;
-                        if (netPeer == null)
-                        {
-                            logger.LogWarning($"Host NetPeer is null for session of client {peer.Address}, enqueuing for later");
-
-                            session.PendingToHost.Enqueue(new PendingRelayMessage
-                            {
-                                Payload = envelope.Payload,
-                                DeliveryMethod = deliveryMethod,
-                                EnqueuedAt = DateTime.UtcNow
-                            });
-                            return;
-                        }
-                        session.Host.NetPeer.Send(envelope.Payload, deliveryMethod);
+                        SendToHost(session, envelope.Payload, deliveryMethod);
                         return;
                     }
 
@@ -394,60 +417,47 @@ namespace MegabonkTogether.Server.Services
 
         private void HandlingRelayBinding(NetPeer peer, NetDataReader reader)
         {
-            var bytes = reader.GetRemainingBytes();
-            var parseReader = new NetDataReader(bytes);
-            var token = parseReader.GetString();
-
-            if (string.IsNullOrEmpty(token))
+            if (!TryReadBindToken(reader, out var connectionIdText))
             {
-                return;
-            }
-
-            string[] parts = token.Split('|');
-            if (parts.Length < 2)
-            {
-                logger.LogWarning($"    -> Invalid token format: {token}");
-                return;
-            }
-
-            string mode = parts[1];
-
-            if (mode != "RELAY_BIND")
-            {
-                logger.LogWarning($"    -> Invalid mode: {mode}, expected RELAY_BIND");
+                if (peer.ConnectionState == ConnectionState.Connected && peer.Tag == null)
+                {
+                    peer.Tag = this;
+                    logger.LogWarning($"Ignoring data from unbound relay peer {peer.Address}:{peer.Port}");
+                }
                 return;
             }
 
             logger.LogInformation($"Binding relay connection from {peer.Address}:{peer.Port}");
 
-            if (!uint.TryParse(parts[0], out var connectionId))
+            if (!uint.TryParse(connectionIdText, out var connectionId))
             {
-                logger.LogWarning($"    -> Invalid connection ID format: {parts[0]}");
+                logger.LogWarning($"    -> Invalid connection ID format: {connectionIdText}");
+                peer.Disconnect();
                 return;
             }
 
             if (!pendingRelayConnections.TryRemove(connectionId, out var pending))
             {
                 logger.LogWarning($"    -> No pending relay for {connectionId}");
+                peer.Disconnect();
                 return;
             }
 
             if (!sessions.TryGetValue(pending.HostConnectionId, out var pendingSession))
             {
                 logger.LogWarning($"    -> Session for host {pending.HostConnectionId} not found!");
+                peer.Disconnect();
                 return;
             }
 
             if (pending.IsHost)
             {
                 logger.LogInformation($"    -> Registering HOST {pending.ConnectionId} for relay");
-                pendingSession.Host.NetPeer = peer;
                 peerLookup[peer] = pendingSession.Host;
-
-                while (pendingSession.PendingToHost.TryDequeue(out var pendingMsg))
+                var sentCount = pendingSession.BindHost(peer);
+                if (sentCount > 0)
                 {
-                    logger.LogInformation($"    -> Sending pending message to HOST relay queued at {pendingMsg.EnqueuedAt}");
-                    peer.Send(pendingMsg.Payload, pendingMsg.DeliveryMethod);
+                    logger.LogInformation($"    -> Sent {sentCount} pending messages to HOST {pending.ConnectionId}");
                 }
             }
             else
@@ -461,7 +471,44 @@ namespace MegabonkTogether.Server.Services
                 else
                 {
                     logger.LogWarning($"    -> Client {pending.ConnectionId} not found in session!");
+                    peer.Disconnect();
                 }
+            }
+        }
+
+        private static bool TryReadBindToken(NetDataReader reader, out string connectionId)
+        {
+            connectionId = null;
+
+            var parseReader = new NetDataReader(reader.GetRemainingBytes());
+            string token;
+            try
+            {
+                if (!parseReader.TryGetString(out token))
+                {
+                    return false;
+                }
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+
+            string[] parts = token.Split('|');
+            if (parts.Length < 2 || parts[1] != "RELAY_BIND")
+            {
+                return false;
+            }
+
+            connectionId = parts[0];
+            return true;
+        }
+
+        private void SendToHost(RelaySession session, byte[] payload, DeliveryMethod deliveryMethod)
+        {
+            if (!session.SendToHost(payload, deliveryMethod))
+            {
+                logger.LogWarning($"Host {session.HostConnectionId} is not bound yet, enqueuing message for later");
             }
         }
 
@@ -472,6 +519,11 @@ namespace MegabonkTogether.Server.Services
                 Local = localEndpoint,
                 Remote = remoteEndpoint
             };
+
+            if (forceRelay)
+            {
+                relayRetryUsedHosts[hostId] = DateTime.UtcNow;
+            }
 
             logger.LogInformation($"HOST registered: {hostId} | Local: {localEndpoint} | External: {remoteEndpoint}{(forceRelay ? " | Force Relay: true" : "")}");
 
@@ -496,7 +548,7 @@ namespace MegabonkTogether.Server.Services
 
         private void HandleClientRegistration(string hostId, string clientId, IPEndPoint localEndpoint, IPEndPoint remoteEndpoint, bool forceRelay = false)
         {
-            if (registeredHosts.TryGetValue(hostId, out var host))
+            if (registeredHosts.TryGetValue(hostId, out var host) && (forceRelay || !host.AwaitingRegistration))
             {
                 logger.LogInformation($"{hostId} already registered, connecting client {clientId} immediately");
                 ConnectHostAndClient(hostId, clientId, host, localEndpoint, remoteEndpoint, forceRelay);
@@ -572,6 +624,17 @@ namespace MegabonkTogether.Server.Services
             }
         }
 
+        public bool HoldHostWithSpentRelayRetry(uint hostId)
+        {
+            var key = hostId.ToString();
+            var isSpent = relayRetryUsedHosts.ContainsKey(key) || (sessions.TryGetValue(hostId, out var session) && session.Clients.IsEmpty);
+            if (isSpent && registeredHosts.TryGetValue(key, out var host))
+            {
+                host.AwaitingRegistration = true;
+            }
+            return isSpent;
+        }
+
         private void UseRelayMode(string hostId, string clientId, IPEndPoint hostExternal, IPEndPoint clientExternal)
         {
             logger.LogInformation($"  -> Using RELAY mode to connect CLIENT {clientId} ({clientExternal}) TO HOST {hostId} ({hostExternal})");
@@ -588,6 +651,7 @@ namespace MegabonkTogether.Server.Services
 
             if (sessions.TryGetValue(hostConnectionId, out var session))
             {
+                session.LastJoinedAt = DateTime.UtcNow;
                 session.Clients[clientConnectionId] = new RelayPeer
                 {
                     ConnectionId = clientConnectionId,
@@ -687,6 +751,14 @@ namespace MegabonkTogether.Server.Services
                 }
             }
 
+            foreach (var kvp in relayRetryUsedHosts)
+            {
+                if (now - kvp.Value > RELAY_RETRY_RETENTION)
+                {
+                    relayRetryUsedHosts.TryRemove(kvp.Key, out _);
+                }
+            }
+
             foreach (var kvp in processedPairs)
             {
                 if (now - kvp.Value.ProcessedAt > PROCESSED_PAIR_RETENTION)
@@ -713,7 +785,7 @@ namespace MegabonkTogether.Server.Services
             foreach (var kvp in sessions)
             {
                 var session = kvp.Value;
-                if (now - session.CreatedAt <= UNBOUND_SESSION_RETENTION || HasConnectedPeer(session))
+                if (now - session.LastJoinedAt <= UNBOUND_SESSION_RETENTION || HasConnectedPeer(session))
                 {
                     continue;
                 }
@@ -757,6 +829,8 @@ namespace MegabonkTogether.Server.Services
 
         public void CleanRelaySession(uint connectionId)
         {
+            relayRetryUsedHosts.TryRemove(connectionId.ToString(), out _);
+
             if (sessions.TryRemove(connectionId, out var session))
             {
                 logger.LogInformation($"Cleaning relay session for host {connectionId}");
@@ -780,26 +854,21 @@ namespace MegabonkTogether.Server.Services
 
                 logger.LogInformation($"Cleaning relay client {connectionId} from host {sess.HostConnectionId}");
                 DisconnectRelayPeer(clientPeer);
+                NotifyHostClientLeft(sess, connectionId);
+            }
+        }
 
-                if (sess.Clients.IsEmpty)
-                {
-                    logger.LogInformation($"No more clients for host {sess.HostConnectionId}, cleaning up host relay peer");
-                    DisconnectRelayPeer(sess.Host);
-                    sessions.TryRemove(sess.HostConnectionId, out _);
-                }
-                else
-                {
-                    var disconnectedPlayer = new PlayerDisconnected
-                    {
-                        ConnectionId = connectionId
-                    };
+        private void NotifyHostClientLeft(RelaySession session, uint connectionId)
+        {
+            IGameNetworkMessage[] messages = // Order matters
+            {
+                new PlayerDisconnected { ConnectionId = connectionId },
+                new SelectedCharacter { ConnectionId = connectionId }
+            };
 
-                    NetDataWriter writer = new();
-                    var msgBytes = MemoryPackSerializer.Serialize<IGameNetworkMessage>(disconnectedPlayer);
-                    writer.Put(msgBytes);
-
-                    sess.Host.NetPeer?.Send(writer, DeliveryMethod.ReliableOrdered);
-                }
+            foreach (var message in messages)
+            {
+                SendToHost(session, MemoryPackSerializer.Serialize<IGameNetworkMessage>(message), DeliveryMethod.ReliableOrdered);
             }
         }
 
