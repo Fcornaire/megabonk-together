@@ -18,6 +18,7 @@ namespace MegabonkTogether.Server.Services
         private const int AdditionalTimePerPlayerSeconds = 3;
         private const int MaxWaitTimeSeconds = 15;
         private const int MatchmakingIntervalMs = 1000;
+        private static readonly TimeSpan HostMatchInfoDelay = TimeSpan.FromSeconds(2);
 
         private readonly ConcurrentDictionary<uint, ClientInfo> clients = new();
         private readonly ConcurrentDictionary<uint, ClientInfo> randomQueue = new();
@@ -480,37 +481,26 @@ namespace MegabonkTogether.Server.Services
 
             lobby.Clients.Add(client);
 
-            var matchedClients = new List<ClientInfo> { lobby.Host };
-            matchedClients.AddRange(lobby.Clients);
-
-            IWsMessage matchMsg = new MatchInfo
-            {
-                Peers = matchedClients.Select(c => new PeerInfo
-                {
-                    ConnectionId = c.Id,
-                    IsHost = c.Id == lobby.Host.Id,
-                    HostConnectionId = lobby.Host.Id,
-                    Name = c.Name
-                }).ToList(),
-                Seed = lobby.Seed,
-                EnabledSharedExperience = lobby.Host.EnabledSharedExperience
-            };
-
             logger.LogInformation($"Friendlies match created: host={lobby.Host.Id}, client={client.Id}, seed={lobby.Seed}");
 
-            foreach (var c in matchedClients)
+            var shouldDelayHost = lobby.Clients.Count == 1 && rendezVousServer.HoldHostWithSpentRelayRetry(lobby.Host.Id);
+            if (shouldDelayHost)
             {
-                if (c.Socket.State == WebSocketState.Open)
-                {
-                    try
-                    {
-                        await c.Socket.SendMessageAsync(matchMsg);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogError(ex, $"Failed to send match info to {c.Id}");
-                    }
-                }
+                logger.LogInformation($"Host {lobby.Host.Id} already used its relay retry, delaying its match info");
+            }
+
+            var matchMsg = BuildMatchInfo(lobby);
+
+            foreach (var c in new[] { lobby.Host }.Concat(lobby.Clients).ToList())
+            {
+                if (shouldDelayHost && c == lobby.Host) continue;
+
+                await SendMatchInfo(c, matchMsg);
+            }
+
+            if (shouldDelayHost)
+            {
+                _ = SendMatchInfoToHostLater(lobby, client);
             }
 
             var buffer = new byte[4096];
@@ -531,6 +521,47 @@ namespace MegabonkTogether.Server.Services
                         break;
                 }
             }
+        }
+
+        private static IWsMessage BuildMatchInfo(Lobby lobby)
+        {
+            var matchedClients = new List<ClientInfo> { lobby.Host };
+            matchedClients.AddRange(lobby.Clients);
+
+            return new MatchInfo
+            {
+                Peers = matchedClients.Select(c => new PeerInfo
+                {
+                    ConnectionId = c.Id,
+                    IsHost = c.Id == lobby.Host.Id,
+                    HostConnectionId = lobby.Host.Id,
+                    Name = c.Name
+                }).ToList(),
+                Seed = lobby.Seed,
+                EnabledSharedExperience = lobby.Host.EnabledSharedExperience
+            };
+        }
+
+        private async Task SendMatchInfo(ClientInfo target, IWsMessage matchMsg)
+        {
+            if (target.Socket.State != WebSocketState.Open) return;
+
+            try
+            {
+                await target.Socket.SendMessageAsync(matchMsg);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, $"Failed to send match info to {target.Id}");
+            }
+        }
+
+        private async Task SendMatchInfoToHostLater(Lobby lobby, ClientInfo client)
+        {
+            await Task.Delay(HostMatchInfoDelay);
+            if (!lobby.Clients.Contains(client)) return;
+
+            await SendMatchInfo(lobby.Host, BuildMatchInfo(lobby));
         }
 
         private void AddToQueue(ClientInfo client)
