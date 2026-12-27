@@ -102,16 +102,13 @@ namespace MegabonkTogether.Scripts.Snapshot
                 modelTransform.position = Vector3.Lerp(older.Position, newer.Position, t);
             }
 
-            if (newer.Rotation != Quaternion.identity)
+            if (hoverAnimations != null)
             {
-                if (hoverAnimations != null)
-                {
-                    hoverAnimations.defaultRotation = Quaternion.Slerp(older.Rotation, newer.Rotation, t).eulerAngles;
-                }
-                else
-                {
-                    modelTransform.rotation = Quaternion.Slerp(older.Rotation, newer.Rotation, t);
-                }
+                hoverAnimations.defaultRotation = Quaternion.Slerp(older.Rotation, newer.Rotation, t).eulerAngles;
+            }
+            else
+            {
+                modelTransform.rotation = Quaternion.Slerp(older.Rotation, newer.Rotation, t);
             }
 
             animator.UpdateAnimator(newer.AnimatorState);

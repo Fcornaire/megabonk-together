@@ -43,6 +43,15 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 <details>
 <summary>📋 Click to view full changelog</summary>
 
+### v6.0.0
+
+- 🚀 **Big FPS improvements late in the run**: Mostly during the ghost phase
+- 🏹 **Fixed projectiles piling up on the other players game**: Long runs were getting slower and slower
+- 🧭 **Fixed remote players facing the wrong way**: Some of their attacks also went in the wrong direction
+- 🎯 **Fixed some projectiles having a wrong rotation**
+- 💥 **Fixed the rocket explosion playing all along the way**: It now plays once, at the impact
+- 🔄 **Fixed the auto-update not working for some users**. If the update message keeps coming back, install this version manually once
+
 ### v5.1.1
 
 - 📦 **Fixed chest soft lock (Shared Experience)**: Chests could end up with only the banish button

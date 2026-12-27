@@ -1115,7 +1115,7 @@ namespace MegabonkTogether.Scripts
 
             mainMenu.GoToCharacterSelection();
 
-            var characterMenu = WindowManager.activeWindow as CharacterMenu;
+            var characterMenu = WindowManager.activeWindow.AsCharacterMenu();
             if (characterMenu != null)
             {
                 characterMenu.selectedButton = characterMenu.characterButtons[0];
@@ -1201,7 +1201,7 @@ namespace MegabonkTogether.Scripts
 
             mainMenu.GoToCharacterSelection();
 
-            var characterMenu = WindowManager.activeWindow as CharacterMenu;
+            var characterMenu = WindowManager.activeWindow.AsCharacterMenu();
             if (characterMenu != null)
             {
                 characterMenu.selectedButton = characterMenu.characterButtons[0];

@@ -272,15 +272,15 @@ namespace MegabonkTogether.Common
         {
             var changelogPath = Path.Combine(pluginDirectory, ChangelogService.CHANGELOG_FILENAME);
 
-            if (File.Exists(changelogPath))
+            if (File.Exists(changelogPath) && (await File.ReadAllTextAsync(changelogPath)).Contains($"[version.\"{version}\"]"))
             {
-                logger.LogInfo("CHANGELOG.toml already exists, skipping download");
+                logger.LogInfo($"CHANGELOG.toml already covers {version}, skipping download");
                 return;
             }
 
             try
             {
-                logger.LogInfo($"CHANGELOG.toml not found locally, fetching from GitHub for version {version}...");
+                logger.LogInfo($"Fetching CHANGELOG.toml from GitHub for version {version}...");
 
                 var url = $"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/{version}/src/plugin/CHANGELOG.toml";
 
@@ -328,15 +328,17 @@ namespace MegabonkTogether.Common
                 var batchContent = new StringBuilder();
 
                 batchContent.AppendLine("@echo off");
-                batchContent.AppendLine("setlocal enabledelayedexpansion");
+                batchContent.AppendLine("setlocal");
                 batchContent.AppendLine();
                 batchContent.AppendLine("REM ========================================");
                 batchContent.AppendLine("REM  MegabonkTogether Auto-Updater");
                 batchContent.AppendLine("REM  Applies updates after game exits");
                 batchContent.AppendLine("REM ========================================");
                 batchContent.AppendLine();
-                batchContent.AppendLine("set GAME_PID=%1");
-                batchContent.AppendLine("set PLUGIN_DIR=%2");
+                batchContent.AppendLine("set \"GAME_PID=%~1\"");
+                batchContent.AppendLine("set \"PLUGIN_DIR=%~2\"");
+                batchContent.AppendLine("set \"SYS=%SystemRoot%\\System32\"");
+                batchContent.AppendLine("set \"BACKUP_DIR=%TEMP%\\MegabonkTogether_backup\"");
                 batchContent.AppendLine();
                 batchContent.AppendLine("if \"%GAME_PID%\"==\"\" (");
                 batchContent.AppendLine("    echo ERROR: Missing game process ID");
@@ -361,22 +363,20 @@ namespace MegabonkTogether.Common
                 batchContent.AppendLine("REM Wait for exit");
                 batchContent.AppendLine("echo Waiting for game process (PID: %GAME_PID%) to exit...");
                 batchContent.AppendLine(":WAIT_LOOP");
-                batchContent.AppendLine("tasklist /FI \"PID eq %GAME_PID%\" 2>NUL | find \"%GAME_PID%\" >NUL");
-                batchContent.AppendLine("if !ERRORLEVEL! EQU 0 (");
-                batchContent.AppendLine("    timeout /t 1 /nobreak >NUL");
+                batchContent.AppendLine("\"%SYS%\\tasklist.exe\" /FI \"PID eq %GAME_PID%\" 2>NUL | \"%SYS%\\find.exe\" \"%GAME_PID%\" >NUL");
+                batchContent.AppendLine("if not errorlevel 1 (");
+                batchContent.AppendLine("    \"%SYS%\\timeout.exe\" /t 1 /nobreak >NUL");
                 batchContent.AppendLine("    goto WAIT_LOOP");
                 batchContent.AppendLine(")");
                 batchContent.AppendLine("echo Game process exited successfully.");
                 batchContent.AppendLine("echo.");
                 batchContent.AppendLine();
                 batchContent.AppendLine("echo Waiting a bit for file locks to release...");
-                batchContent.AppendLine("timeout /t 2 /nobreak >NUL");
+                batchContent.AppendLine("\"%SYS%\\timeout.exe\" /t 2 /nobreak >NUL");
                 batchContent.AppendLine("echo.");
                 batchContent.AppendLine();
-                batchContent.AppendLine("set UPDATE_FILE=");
-                batchContent.AppendLine("for %%F in (\"%PLUGIN_DIR%\\.update_download_*\") do (");
-                batchContent.AppendLine("    set UPDATE_FILE=%%~fF");
-                batchContent.AppendLine(")");
+                batchContent.AppendLine("set \"UPDATE_FILE=\"");
+                batchContent.AppendLine("for %%F in (\"%PLUGIN_DIR%\\.update_download_*\") do set \"UPDATE_FILE=%%~fF\"");
                 batchContent.AppendLine();
                 batchContent.AppendLine("if \"%UPDATE_FILE%\"==\"\" (");
                 batchContent.AppendLine("    echo ERROR: No update file found");
@@ -384,44 +384,24 @@ namespace MegabonkTogether.Common
                 batchContent.AppendLine("    exit /b 1");
                 batchContent.AppendLine(")");
                 batchContent.AppendLine();
-                batchContent.AppendLine("echo Found update file: %UPDATE_FILE%");
-                batchContent.AppendLine("echo.");
-                batchContent.AppendLine();
-                batchContent.AppendLine("REM backup");
-                batchContent.AppendLine("set PLUGIN_DLL=%PLUGIN_DIR%\\MegabonkTogether.Plugin.dll");
-                batchContent.AppendLine("set BACKUP_DLL=%PLUGIN_DLL%.backup");
-                batchContent.AppendLine();
-                batchContent.AppendLine("if exist \"%PLUGIN_DLL%\" (");
-                batchContent.AppendLine("    echo Creating backup...");
-                batchContent.AppendLine("    copy /Y \"%PLUGIN_DLL%\" \"%BACKUP_DLL%\" >NUL");
-                batchContent.AppendLine("    if !ERRORLEVEL! NEQ 0 (");
-                batchContent.AppendLine("        echo ERROR: Failed to create backup");
-                batchContent.AppendLine("        pause");
-                batchContent.AppendLine("        exit /b 1");
-                batchContent.AppendLine("    )");
-                batchContent.AppendLine("    echo Backup created.");
-                batchContent.AppendLine("    echo.");
+                batchContent.AppendLine("echo Creating backup...");
+                batchContent.AppendLine("if exist \"%BACKUP_DIR%\" rmdir /S /Q \"%BACKUP_DIR%\"");
+                batchContent.AppendLine("\"%SYS%\\xcopy.exe\" \"%PLUGIN_DIR%\\*.dll\" \"%BACKUP_DIR%\\\" /Y /Q >NUL");
+                batchContent.AppendLine("if errorlevel 1 (");
+                batchContent.AppendLine("    echo ERROR: Failed to create backup");
+                batchContent.AppendLine("    pause");
+                batchContent.AppendLine("    exit /b 1");
                 batchContent.AppendLine(")");
+                batchContent.AppendLine("echo.");
                 batchContent.AppendLine();
                 batchContent.AppendLine("echo Applying update...");
-                batchContent.AppendLine("echo.");
-                batchContent.AppendLine();
-                batchContent.AppendLine("echo %UPDATE_FILE% | find /i \".zip\" >NUL");
-                batchContent.AppendLine("if !ERRORLEVEL! EQU 0 (");
-                batchContent.AppendLine("    echo Extracting ZIP archive...");
-                batchContent.AppendLine("    ");
-                batchContent.AppendLine("    powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"$zipPath = '%UPDATE_FILE%'; $destPath = '%PLUGIN_DIR%'; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath); try { foreach ($entry in $zip.Entries) { if ($entry.Name) { $targetPath = Join-Path $destPath $entry.Name; [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true); Write-Host ('  Extracted: ' + $entry.Name) } } } finally { $zip.Dispose() }\"");
-                batchContent.AppendLine("    ");
-                batchContent.AppendLine("    if !ERRORLEVEL! NEQ 0 (");
-                batchContent.AppendLine("        echo ERROR: Failed to extract ZIP");
-                batchContent.AppendLine("        goto RESTORE_BACKUP");
-                batchContent.AppendLine("    )");
-                batchContent.AppendLine(")");
+                batchContent.AppendLine("\"%SYS%\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip = [System.IO.Compression.ZipFile]::OpenRead($env:UPDATE_FILE); try { foreach ($entry in $zip.Entries) { if ($entry.Name) { $targetPath = [System.IO.Path]::Combine($env:PLUGIN_DIR, $entry.Name); [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetPath, $true); Write-Host ('  Extracted: ' + $entry.Name) } } } finally { $zip.Dispose() }\"");
+                batchContent.AppendLine("if errorlevel 1 goto RESTORE_BACKUP");
                 batchContent.AppendLine();
                 batchContent.AppendLine("echo.");
                 batchContent.AppendLine("echo Cleaning up...");
                 batchContent.AppendLine("del /F /Q \"%UPDATE_FILE%\" 2>NUL");
-                batchContent.AppendLine("if exist \"%BACKUP_DLL%\" del /F /Q \"%BACKUP_DLL%\" 2>NUL");
+                batchContent.AppendLine("rmdir /S /Q \"%BACKUP_DIR%\" 2>NUL");
                 batchContent.AppendLine();
                 batchContent.AppendLine("echo.");
                 batchContent.AppendLine("echo ========================================");
@@ -431,20 +411,17 @@ namespace MegabonkTogether.Common
                 batchContent.AppendLine("echo You can now restart the game.");
                 batchContent.AppendLine("echo.");
                 batchContent.AppendLine("echo This window will close in 5 seconds...");
-                batchContent.AppendLine("timeout /t 5 /nobreak >NUL");
+                batchContent.AppendLine("\"%SYS%\\timeout.exe\" /t 5 /nobreak >NUL");
                 batchContent.AppendLine("exit /b 0");
                 batchContent.AppendLine();
                 batchContent.AppendLine(":RESTORE_BACKUP");
                 batchContent.AppendLine("echo.");
-                batchContent.AppendLine("echo Restoring backup...");
-                batchContent.AppendLine("if exist \"%BACKUP_DLL%\" (");
-                batchContent.AppendLine("    copy /Y \"%BACKUP_DLL%\" \"%PLUGIN_DLL%\" >NUL");
-                batchContent.AppendLine("    echo Backup restored.");
-                batchContent.AppendLine(") else (");
-                batchContent.AppendLine("    echo WARNING: No backup found to restore");
-                batchContent.AppendLine(")");
+                batchContent.AppendLine("echo ERROR: Failed to extract the update, restoring backup...");
+                batchContent.AppendLine("\"%SYS%\\xcopy.exe\" \"%BACKUP_DIR%\\*.dll\" \"%PLUGIN_DIR%\\\" /Y /C /Q >NUL");
                 batchContent.AppendLine("echo.");
-                batchContent.AppendLine("echo Update failed. Press any key to exit...");
+                batchContent.AppendLine("echo Update failed. You can install it manually from:");
+                batchContent.AppendLine("echo https://github.com/Fcornaire/megabonk-together/releases/latest");
+                batchContent.AppendLine("echo Press any key to exit...");
                 batchContent.AppendLine("pause >NUL");
                 batchContent.AppendLine("exit /b 1");
 

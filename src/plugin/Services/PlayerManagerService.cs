@@ -41,10 +41,13 @@ namespace MegabonkTogether.Services
         public bool TryGetGetNetplayerPosition(out uint connectionId);
         public uint? PeakNetplayerPosition();
         public uint? PeakNetplayerPositionRequest();
+        public bool HasNetplayerPositionRequest { get; }
+        public bool HasNetplayerPosition { get; }
 
         public void UnqueueNetplayerPositionRequest();
         public NetPlayer GetNetPlayerByNetplayId(uint connectionId);
         public NetPlayer GetNetPlayerByWeapon(WeaponBase weapon);
+        public void ForgetWeaponOwners();
 
         public void ResetForNextLevel();
         public void AddPlayerInventory(uint connectionId, PlayerInventory inventory);
@@ -82,6 +85,9 @@ namespace MegabonkTogether.Services
         private ConcurrentQueue<uint> getNetplayerPositionQueue = new();
         private ConcurrentQueue<uint> getNetplayerPositionRequestQueue = new();
         private ConcurrentDictionary<uint, PlayerInventory> playerInventories = new();
+        
+        private readonly Dictionary<IntPtr, NetPlayer> weaponOwners = [];
+        private int weaponOwnersFrame = -1;
 
         public PlayerManagerService(ManualLogSource logger)
         {
@@ -386,7 +392,8 @@ namespace MegabonkTogether.Services
                 {
                     AxisInput = Quantizer.Quantize(axisInput),
                     CameraForward = Quantizer.Quantize(camera.transform.forward),
-                    CameraRight = Quantizer.Quantize(camera.transform.right)
+                    CameraRight = Quantizer.Quantize(camera.transform.right),
+                    Facing = Quantizer.QuantizeYaw(player.playerRenderer.transform.eulerAngles.y)
                 },
                 AnimatorState = animatorState,
                 ConnectionId = localConnectionId,
@@ -421,9 +428,28 @@ namespace MegabonkTogether.Services
 
         public NetPlayer GetNetPlayerByWeapon(WeaponBase weapon)
         {
-            return spawnedPlayers.Values
-                .FirstOrDefault(np => np.Inventory.weaponInventory.weapons.ContainsValue(weapon));
+            if (weapon is null)
+            {
+                return null;
+            }
+
+            if (weaponOwnersFrame != Time.frameCount)
+            {
+                ForgetWeaponOwners();
+                weaponOwnersFrame = Time.frameCount;
+            }
+
+            if (!weaponOwners.TryGetValue(weapon.Pointer, out var owner))
+            {
+                owner = spawnedPlayers.Values
+                    .FirstOrDefault(np => np.Inventory.weaponInventory.weapons.ContainsValue(weapon));
+                weaponOwners[weapon.Pointer] = owner;
+            }
+
+            return owner;
         }
+
+        public void ForgetWeaponOwners() => weaponOwners.Clear();
 
         public void UnqueueNetplayerPositionRequest()
         {
@@ -438,6 +464,10 @@ namespace MegabonkTogether.Services
             getNetplayerPositionRequestQueue.Enqueue(connectionId);
         }
 
+
+        public bool HasNetplayerPositionRequest => !getNetplayerPositionRequestQueue.IsEmpty;
+
+        public bool HasNetplayerPosition => !getNetplayerPositionQueue.IsEmpty;
 
         public uint? PeakNetplayerPositionRequest()
         {

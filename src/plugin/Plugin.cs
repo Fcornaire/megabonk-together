@@ -372,7 +372,8 @@ namespace MegabonkTogether
         {
             if (GameManager.Instance == null || GameManager.Instance.player == null)
             {
-                if (WindowManager.activeWindow is CharacterMenu menu)
+                var menu = WindowManager.activeWindow.AsCharacterMenu();
+                if (menu != null)
                 {
                     menu.b_back.button.onClick.Invoke();
                 }
@@ -380,7 +381,7 @@ namespace MegabonkTogether
                 if (WindowManager.activeWindow.name.Contains("Maps And Stats"))
                 {
                     WindowManager.activeWindow.allButtons.ToArray().FirstOrDefault(b => b.name == "B_Back")?.button.onClick.Invoke();
-                    (WindowManager.activeWindow as CharacterMenu)?.b_back.button.onClick.Invoke();
+                    WindowManager.activeWindow.AsCharacterMenu()?.b_back.button.onClick.Invoke();
                 }
             }
             else

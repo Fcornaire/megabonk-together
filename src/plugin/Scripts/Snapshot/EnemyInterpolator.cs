@@ -27,6 +27,7 @@ namespace MegabonkTogether.Scripts.Snapshot
         public void Initialize(Enemy enemy)
         {
             this.enemy = enemy;
+            snapshotsBuffer.Clear();
         }
 
         public void AddSnapshot(EnemySnapshot snapshot)

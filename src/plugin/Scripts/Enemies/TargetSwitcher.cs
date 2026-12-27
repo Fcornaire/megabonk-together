@@ -1,7 +1,7 @@
 using Assets.Scripts.Actors.Enemies;
+using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
-using MonoMod.Utils;
 using System.Linq;
 using UnityEngine;
 
@@ -19,7 +19,6 @@ namespace MegabonkTogether.Scripts.Enemies
         private (float min, float max) switchIntervalRange = (2f, 6f);
         private IPlayerManagerService playerManagerService;
         private ISynchronizationService synchronizationService;
-        private DynamicData enemyData;
 
         private void Awake()
         {
@@ -30,7 +29,8 @@ namespace MegabonkTogether.Scripts.Enemies
         public uint StartSwitching(Enemy targetEnemy, bool pickACloseTarget = false)
         {
             enemy = targetEnemy;
-            enemyData = DynamicData.For(enemy);
+            switchIntervalRange = (2f, 6f);
+            switchMaxDistance = 100f;
             ResetTimer();
 
             if (pickACloseTarget)
@@ -126,7 +126,7 @@ namespace MegabonkTogether.Scripts.Enemies
                 }
                 if (CanSwitch())
                 {
-                    enemyData.Set("targetId", currentTargetNetplayId);
+                    EnemyTargets.Set(enemy, currentTargetNetplayId);
                     enemy.target = currentTarget.rigidBody;
                 }
                 ResetTimer();

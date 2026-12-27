@@ -143,34 +143,13 @@ namespace MegabonkTogether.Scripts.NetPlayer
             }
         }
 
-        private Quaternion GetRotation(PlayerUpdate update)
-        {
-            var axisInput = Quantizer.Dequantize(update.MovementState.AxisInput);
-            if (axisInput.sqrMagnitude > 0.1f)
-            {
-                var camForward = Quantizer.Dequantize(update.MovementState.CameraForward);
-                var camRight = Quantizer.Dequantize(update.MovementState.CameraRight);
-
-                camForward.y = 0;
-                camRight.y = 0;
-                camForward.Normalize();
-                camRight.Normalize();
-
-                var moveDir = (camForward * axisInput.y + camRight * axisInput.x).normalized;
-
-                return Quaternion.LookRotation(moveDir);
-            }
-
-            return Quaternion.identity;
-        }
-
         public void AddUpdate(PlayerUpdate update)
         {
             var snapshot = new PlayerSnapshot
             {
                 Timestamp = Time.timeAsDouble,
                 Position = update.Position.ToUnityVector3(),
-                Rotation = GetRotation(update),
+                Rotation = Quantizer.Dequantize(update.MovementState.Facing),
                 AnimatorState = update.AnimatorState,
             };
 

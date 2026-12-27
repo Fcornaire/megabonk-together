@@ -15,6 +15,26 @@ namespace MegabonkTogether.Patches.Enemies
         private static readonly IGameBalanceService gameBalanceService = Plugin.Services.GetService<IGameBalanceService>();
 
         /// <summary>
+        /// Runs before every enemy update of this physics step
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(EnemyManager.FixedUpdate))]
+        public static void FixedUpdate_Prefix()
+        {
+            EnemyTargetRedirect.OnNewPhysicsStep();
+
+            if (!synchronizationService.HasNetplaySessionStarted() || synchronizationService.IsServerMode() != true)
+            {
+                return;
+            }
+
+            foreach (var enemy in enemyManagerService.NextVisibilityBatch())
+            {
+                EnemyPatch.ShouldUpdate(enemy);
+            }
+        }
+
+        /// <summary>
         /// Only the server is allowed to spawn
         /// Also manually enforce max enemies limit
         /// </summary>

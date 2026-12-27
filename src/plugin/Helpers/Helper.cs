@@ -276,5 +276,10 @@ namespace MegabonkTogether.Helpers
         {
             return component.gameObject.RuntimeGetComponentsInChildren<T>(includeInactive);
         }
+
+        public static CharacterMenu AsCharacterMenu(this Window window)
+        {
+            return window?.GetComponent<CharacterMenu>();
+        }
     }
 }

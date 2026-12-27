@@ -22,7 +22,7 @@ namespace MegabonkTogether.Common.Messages
 
         public uint OwnerId { get; set; }
         public int Weapon { get; set; }
-        public QuantizedVector3 Rotation { get; set; } = new();
+        public QuantizedAngles Rotation { get; set; } = new();
     }
 
     [MemoryPackable]
@@ -35,7 +35,7 @@ namespace MegabonkTogether.Common.Messages
     public partial class SpawnedShotgunProjectile : AbstractSpawnedProjectile
     {
         public QuantizedVector3 MuzzlePosition { get; set; } = new();
-        public QuantizedVector3 MuzzleRotation { get; set; } = new();
+        public QuantizedAngles MuzzleRotation { get; set; } = new();
     }
 
     [MemoryPackable]
@@ -77,7 +77,7 @@ namespace MegabonkTogether.Common.Messages
     public partial class SpawnedRocketProjectile : AbstractSpawnedProjectile
     {
         public QuantizedVector3 RocketPosition { get; set; }
-        public QuantizedVector3 RocketRotation { get; set; }
+        public QuantizedAngles RocketRotation { get; set; }
     }
 
     [MemoryPackable]
@@ -97,13 +97,13 @@ namespace MegabonkTogether.Common.Messages
     public partial class SpawnedRevolverProjectile : AbstractSpawnedProjectile
     {
         public QuantizedVector3 MuzzlePosition { get; set; } = new();
-        public QuantizedVector3 MuzzleRotation { get; set; } = new();
+        public QuantizedAngles MuzzleRotation { get; set; } = new();
     }
 
     [MemoryPackable]
     public partial class SpawnedSniperProjectile : AbstractSpawnedProjectile
     {
         public QuantizedVector3 MuzzlePosition { get; set; } = new();
-        public QuantizedVector3 MuzzleRotation { get; set; } = new();
+        public QuantizedAngles MuzzleRotation { get; set; } = new();
     }
 }

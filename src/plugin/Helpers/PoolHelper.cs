@@ -56,12 +56,13 @@ namespace MegabonkTogether.Helpers
 
         public static void EnsureWeaponPoolExists(EWeapon weaponType)
         {
-            if (!PoolManager.Instance.weaponAttackPools.ContainsKey(weaponType))
+            if (!PoolManager.Instance.weaponAttackPools.ContainsKey(weaponType) || !PoolManager.Instance.projectilePools.ContainsKey(weaponType))
             {
                 if (!EnsureObjectPoolConstructor())
                 {
                     Plugin.Log.LogWarning($"Could not create pool for {weaponType}, adding null entry");
                     PoolManager.Instance.weaponAttackPools.TryAdd(weaponType, null);
+                    PoolManager.Instance.projectilePools.TryAdd(weaponType, null);
                     return;
                 }
 

@@ -40,5 +40,6 @@ namespace MegabonkTogether.Common.Messages
         public QuantizedVector2 AxisInput { get; set; } = new();
         public QuantizedVector3 CameraForward { get; set; } = new();
         public QuantizedVector3 CameraRight { get; set; } = new();
+        public QuantizedRotation Facing { get; set; } = new();
     }
 }

@@ -6,7 +6,6 @@ using MegabonkTogether.Helpers;
 using MegabonkTogether.Scripts.Enemies;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
-using MonoMod.Utils;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -53,23 +52,23 @@ namespace MegabonkTogether.Patches.Enemies
                     var host = playerManagerService.GetLocalPlayer();
                     if (host.ConnectionId == id)
                     {
-                        DynamicData.For(__instance).Set("targetId", host.ConnectionId);
+                        EnemyTargets.Set(__instance, host.ConnectionId);
                     }
                     else
                     {
                         var randomPlayer = playerManagerService.GetNetPlayerByNetplayId(id);
 
                         __instance.target = randomPlayer.Rigidbody;
-                        DynamicData.For(__instance).Set("targetId", randomPlayer.ConnectionId);
+                        EnemyTargets.Set(__instance, randomPlayer.ConnectionId);
                     }
                 }
                 else
                 {
                     var host = playerManagerService.GetLocalPlayer();
-                    DynamicData.For(__instance).Set("targetId", host.ConnectionId);
+                    EnemyTargets.Set(__instance, host.ConnectionId);
                 }
 
-                var switcher = __instance.gameObject.AddComponent<TargetSwitcher>();
+                var switcher = __instance.GetComponent<TargetSwitcher>() ?? __instance.gameObject.AddComponent<TargetSwitcher>();
                 if (__instance.enemyData.enemyName == Actors.Enemies.EEnemy.GhostGrave1
                     || __instance.enemyData.enemyName == Actors.Enemies.EEnemy.GhostGrave2
                     || __instance.enemyData.enemyName == Actors.Enemies.EEnemy.GhostGrave3
@@ -77,7 +76,7 @@ namespace MegabonkTogether.Patches.Enemies
                 {
                     var targetId = switcher.StartSwitching(__instance, true);
 
-                    DynamicData.For(__instance).Set("targetId", targetId);
+                    EnemyTargets.Set(__instance, targetId);
                 }
                 else
                 {
@@ -259,27 +258,6 @@ namespace MegabonkTogether.Patches.Enemies
         }
 
         /// <summary>
-        /// Prevent clients from updating enemy movement
-        /// </summary> 
-        [HarmonyPrefix]
-        [HarmonyPatch(nameof(Enemy.TryTeleport))]
-        public static bool TryTeleport_Prefix(Enemy __instance)
-        {
-            if (!synchronizationService.HasNetplaySessionStarted())
-            {
-                return true;
-            }
-
-            var isServer = synchronizationService.IsServerMode() ?? false;
-            if (!isServer)
-            {
-                return false;
-            }
-
-            return true;
-        }
-
-        /// <summary>
         /// Heal applied server-side only
         /// </summary>
         [HarmonyPrefix]
@@ -344,37 +322,18 @@ namespace MegabonkTogether.Patches.Enemies
                 return true;
             }
 
-            if (__instance.IsBoss() || __instance.IsStageBoss() || __instance.IsFinalBoss())
-            {
-                return true;
-            }
-
-            var instanceId = __instance.GetInstanceID();
-            var isServer = synchronizationService.IsServerMode() ?? false;
-            return EnemiesDistanceThrottler.ShouldUpdate(__instance.gameObject, instanceId, isServer);
+            return ShouldUpdate(__instance);
         }
 
-        /// <summary>
-        /// Distance-based throttling for non boss enemies
-        /// only disables renderer at far distance for server and full throttling for clients
-        /// </summary>
-        [HarmonyPrefix]
-        [HarmonyPatch(nameof(Enemy.MyFixedUpdate))]
-        public static bool MyFixedUpdate_Prefix(Enemy __instance)
+        public static bool ShouldUpdate(Enemy enemy)
         {
-            if (!synchronizationService.HasNetplaySessionStarted())
+            if (enemy.IsBoss() || enemy.IsStageBoss() || enemy.IsFinalBoss())
             {
                 return true;
             }
 
-            if (__instance.IsBoss() || __instance.IsStageBoss() || __instance.IsFinalBoss())
-            {
-                return true;
-            }
-
-            var instanceId = __instance.GetInstanceID();
             var isServer = synchronizationService.IsServerMode() ?? false;
-            return EnemiesDistanceThrottler.ShouldUpdate(__instance.gameObject, instanceId, isServer);
+            return EnemiesDistanceThrottler.ShouldUpdate(enemy.gameObject, enemy.GetInstanceID(), isServer);
         }
 
         /// <summary>
