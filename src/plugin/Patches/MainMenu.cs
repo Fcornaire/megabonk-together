@@ -67,7 +67,7 @@ namespace MegabonkTogether.Patches
             Plugin.Instance.PlayTogetherButton = customButton;
             Plugin.Instance.SetMainMenu(__instance);
 
-            if (autoUpdaterService.IsCustomBuild() && autoUpdaterService.IsAnUpdateAvailable())
+            if (autoUpdaterService.IsAnUpdateAvailable())
             {
                 customButton.gameObject.SetActive(false);
             }

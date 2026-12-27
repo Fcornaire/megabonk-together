@@ -106,6 +106,25 @@ namespace MegabonkTogether.Helpers
             return GetWorldMin() + t * GetRange();
         }
 
+        public static QuantizedAngles QuantizeAngles(Vector3 eulerAngles)
+        {
+            return new QuantizedAngles
+            {
+                QuantizedX = QuantizeYaw(eulerAngles.x).QuantizedYaw,
+                QuantizedY = QuantizeYaw(eulerAngles.y).QuantizedYaw,
+                QuantizedZ = QuantizeYaw(eulerAngles.z).QuantizedYaw
+            };
+        }
+
+        public static Vector3 Dequantize(QuantizedAngles angles)
+        {
+            return new Vector3(
+                DequantizeYaw(angles.QuantizedX),
+                DequantizeYaw(angles.QuantizedY),
+                DequantizeYaw(angles.QuantizedZ)
+            );
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static QuantizedRotation QuantizeYaw(float yawDeg)
         {

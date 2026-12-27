@@ -100,37 +100,46 @@ namespace MegabonkTogether.Scripts
 
                 // UiManager.Instance.GetComponentInChildren<TargetOfInterestUi>().RefreshPrefabs();
 
-                while (lobbyUpdateAccumulator >= lobbyUpdatetickInterval || enemyUpdateAccumulator >= enemyUpdatetickInterval || projectileUpdateAccumulator >= projectileUpdatetickInterval || tumbleWeedUpdateAccumulator >= tumbleWeedUpdatetickInterval)
+                if (ConsumeTick(ref lobbyUpdateAccumulator, lobbyUpdatetickInterval))
                 {
-                    if (lobbyUpdateAccumulator >= lobbyUpdatetickInterval)
-                    {
-                        lobbyUpdateAccumulator -= lobbyUpdatetickInterval;
-                        udpClientService.Update();
-                    }
+                    udpClientService.Update();
+                }
 
-                    if (isHost && enemyUpdateAccumulator >= enemyUpdatetickInterval)
-                    {
-                        enemyUpdateAccumulator -= enemyUpdatetickInterval;
-                        udpClientService.UpdateEnemies();
-                    }
+                if (!isHost)
+                {
+                    return;
+                }
 
-                    if (isHost && projectileUpdateAccumulator >= projectileUpdatetickInterval)
-                    {
-                        projectileUpdateAccumulator -= projectileUpdatetickInterval;
-                        udpClientService.UpdateProjectiles();
-                    }
+                if (ConsumeTick(ref enemyUpdateAccumulator, enemyUpdatetickInterval))
+                {
+                    udpClientService.UpdateEnemies();
+                }
 
-                    if (isHost && tumbleWeedUpdateAccumulator >= tumbleWeedUpdatetickInterval)
-                    {
-                        tumbleWeedUpdateAccumulator -= tumbleWeedUpdatetickInterval;
-                        udpClientService.UpdateTumbleWeeds();
-                    }
+                if (ConsumeTick(ref projectileUpdateAccumulator, projectileUpdatetickInterval))
+                {
+                    udpClientService.UpdateProjectiles();
+                }
+
+                if (ConsumeTick(ref tumbleWeedUpdateAccumulator, tumbleWeedUpdatetickInterval))
+                {
+                    udpClientService.UpdateTumbleWeeds();
                 }
             }
             catch (System.Exception ex)
             {
                 Plugin.Log.LogError($"NetworkHandler Update error: {ex}");
             }
+        }
+
+        private static bool ConsumeTick(ref float accumulator, float interval)
+        {
+            if (accumulator < interval)
+            {
+                return false;
+            }
+
+            accumulator %= interval;
+            return true;
         }
 
         public int GetLobbySize()
@@ -140,9 +149,12 @@ namespace MegabonkTogether.Scripts
 
         public void HandleNetworking()
         {
+            SaveManager.Instance.SaveStats();
+            SaveManager.Instance.SaveProgression();
+
             try
             {
-                Task webSocket = new Task(async () =>
+                Task webSocket = new(async () =>
                 {
                     try
                     {
@@ -221,6 +233,47 @@ namespace MegabonkTogether.Scripts
                         Plugin.Log.LogError($"Error resetting websocket: {ex}");
                     }
                 }).Wait();
+            }
+        }
+
+        public void LeaveMatch()
+        {
+            if (hasFoundMatch != true)
+            {
+                return;
+            }
+
+            hasFoundMatch = null;
+
+            if (!ModConfig.AllowSavesDuringNetplay.Value && !TryReloadProgress())
+            {
+                hasFoundMatch = true;
+            }
+        }
+
+        private static bool TryReloadProgress()
+        {
+            try
+            {
+                var saves = SaveManager.Instance;
+                var onlineProgress = saves.progression;
+
+                saves.SaveConfig();
+                saves.Load(false);
+
+                if (saves.progression == null || saves.progression.Pointer == onlineProgress.Pointer)
+                {
+                    Plugin.Log.LogError("Progress was not reloaded after the match");
+                    return false;
+                }
+
+                onlineProgress.OnDestroy();
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                Plugin.Log.LogError($"Error reloading progress after the matcht: {ex}");
+                return false;
             }
         }
 

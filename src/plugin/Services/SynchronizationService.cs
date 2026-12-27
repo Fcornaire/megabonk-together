@@ -29,6 +29,8 @@ using MegabonkTogether.Common.Models;
 using MegabonkTogether.Extensions;
 using MegabonkTogether.Helpers;
 using MegabonkTogether.Patches;
+using MegabonkTogether.Patches.Enemies;
+using MegabonkTogether.Patches.Unity;
 using MegabonkTogether.Scripts.Interactables;
 using MegabonkTogether.Scripts.Snapshot;
 using MonoMod.Utils;
@@ -536,6 +538,13 @@ namespace MegabonkTogether.Services
             }
 
             currentState = State.Started;
+            PlayerTransformRedirect.Install();
+            PlayerInventoryRedirect.Install();
+            EnemyTargetRedirect.Install();
+            if (IsServerMode() != true)
+            {
+                ClientEnemyPatches.Install();
+            }
             EventManager.OnGameStarted();
 
             var pause = UiManager.Instance.pause; //Disable restart buttons in pause menu
@@ -810,8 +819,7 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            var dynEnemy = DynamicData.For(enemy);
-            var targetId = dynEnemy.Get<uint?>("targetId");
+            var targetId = EnemyTargets.Get(enemy);
 
             if (!targetId.HasValue)
             {
@@ -986,16 +994,18 @@ namespace MegabonkTogether.Services
                 }
             }
 
-            var interpolator = enemy.gameObject.AddComponent<EnemyInterpolator>();
+            var interpolator = enemy.GetComponent<EnemyInterpolator>() ?? enemy.gameObject.AddComponent<EnemyInterpolator>();
             interpolator.Initialize(enemy);
             enemyManagerService.SetSpawnedEnemy(spawnedEnemy.Id, enemy);
 
-            DynamicData.For(enemy).Set("targetId", spawnedEnemy.TargetId);
+            EnemyTargets.Set(enemy, spawnedEnemy.TargetId);
         }
 
         public void OnSpawnedProjectile(Il2CppObjectBase proj, uint? owner = null)
         {
             var instance = IL2CPP.PointerToValueGeneric<ProjectileBase>(proj.Pointer, false, false);
+
+            OnProjectileDone(instance);
 
             var netplayId = projectileManagerService.AddSpawnedProjectile(instance);
             var ownerId = owner ?? playerManagerService.GetLocalPlayer().ConnectionId;
@@ -1011,11 +1021,11 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         MuzzlePosition = Quantizer.Quantize(muzzle.transform.position),
-                        MuzzleRotation = Quantizer.Quantize(muzzle.transform.eulerAngles)
+                        MuzzleRotation = Quantizer.QuantizeAngles(muzzle.transform.eulerAngles)
                     };
                     break;
                 case EWeapon.Revolver:
@@ -1024,11 +1034,11 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         MuzzlePosition = Quantizer.Quantize(revolver.weaponAttack.muzzle.transform.position),
-                        MuzzleRotation = Quantizer.Quantize(revolver.weaponAttack.muzzle.transform.eulerAngles)
+                        MuzzleRotation = Quantizer.QuantizeAngles(revolver.weaponAttack.muzzle.transform.eulerAngles)
                     };
                     break;
                 case EWeapon.Axe:
@@ -1037,7 +1047,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         StartPosition = Quantizer.Quantize(axe.startPosition),
@@ -1050,7 +1060,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         StartPosition = Quantizer.Quantize(blackHole.startPosition),
@@ -1064,7 +1074,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         MovingProjectilePosition = Quantizer.Quantize(cringeSword.movingProjectilePosition),
@@ -1077,7 +1087,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         ExpirationTime = flameWalker.expirationTime
@@ -1089,7 +1099,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         MovingProjectilePosition = Quantizer.Quantize(heroSword.movingProjectilePosition),
@@ -1102,11 +1112,11 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         RocketPosition = Quantizer.Quantize(rocketProj.rocket.transform.position),
-                        RocketRotation = Quantizer.Quantize(rocketProj.rocket.transform.eulerAngles)
+                        RocketRotation = Quantizer.QuantizeAngles(rocketProj.rocket.transform.eulerAngles)
                     };
                     break;
                 case EWeapon.Dexecutioner:
@@ -1115,7 +1125,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         AttackDir = Quantizer.Quantize(dexecutionerProj.attackDir),
@@ -1132,11 +1142,11 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon,
                         MuzzlePosition = Quantizer.Quantize(sniperProj.weaponAttack.muzzle.transform.position),
-                        MuzzleRotation = Quantizer.Quantize(sniperProj.weaponAttack.muzzle.transform.eulerAngles),
+                        MuzzleRotation = Quantizer.QuantizeAngles(sniperProj.weaponAttack.muzzle.transform.eulerAngles),
                     };
                     break;
                 default:
@@ -1144,7 +1154,7 @@ namespace MegabonkTogether.Services
                     {
                         Id = netplayId,
                         OwnerId = ownerId,
-                        Rotation = Quantizer.Quantize(instance.transform.eulerAngles),
+                        Rotation = Quantizer.QuantizeAngles(instance.transform.eulerAngles),
                         Position = Quantizer.Quantize(instance.transform.position),
                         Weapon = (int)instance.weaponBase.weaponData.eWeapon
                     };
@@ -1154,7 +1164,7 @@ namespace MegabonkTogether.Services
             DynamicData.For(instance).Set("netplayId", netplayId);
             DynamicData.For(instance).Set("ownerId", ownerId);
 
-            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
         }
 
         private void OnReceivedSpawnedProjectile(AbstractSpawnedProjectile projectile)
@@ -1446,7 +1456,7 @@ namespace MegabonkTogether.Services
             else
             {
                 playerManagerService.OnSelectedCharacterSet();
-                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
             }
         }
 
@@ -1999,7 +2009,7 @@ namespace MegabonkTogether.Services
                 ChestId = chestId
             };
 
-            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
         }
 
         private void OnReceivedSpawnedChest(SpawnedChest chest)
@@ -2966,7 +2976,7 @@ namespace MegabonkTogether.Services
             var enemy = enemyManagerService.GetEnemyById(exploder.EnemyId);
             if (enemy == null)
             {
-                logger.LogWarning("Enemy not found when processing OnReceivedEnemyExploder.");
+                enemiesDiedBeforeSpawn.Add(exploder.EnemyId);
                 return;
             }
 
@@ -2984,7 +2994,7 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            var targetId = DynamicData.For(enemy).Get<uint?>("targetId");
+            var targetId = EnemyTargets.Get(enemy);
             if (targetId == null)
             {
                 logger.LogWarning("Enemy has no targetId when processing OnSpawnedEnemySpecialAttack.");
@@ -2994,7 +3004,7 @@ namespace MegabonkTogether.Services
 
             var rand = UnityEngine.Random.Range(0, playerManagerService.GetAllPlayersAlive().Count());
             var randomPlayer = playerManagerService.GetAllPlayersAlive().ElementAt(rand);
-            DynamicData.For(enemy).Set("targetId", randomPlayer.ConnectionId); //Random target
+            EnemyTargets.Set(enemy, randomPlayer.ConnectionId); //Random target
 
             IGameNetworkMessage message = new SpawnedEnemySpecialAttack
             {
@@ -3037,7 +3047,7 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            DynamicData.For(enemy).Set("targetId", attack.TargetId); //Target might have changed
+            EnemyTargets.Set(enemy, attack.TargetId); //Target might have changed
 
             Plugin.CAN_ENEMY_USE_SPECIAL_ATTACK = true;
             enemy.specialAttackController.UseSpecialAttack(specialAttack);
@@ -3440,7 +3450,7 @@ namespace MegabonkTogether.Services
                     OrbId = orbId
                 };
 
-                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
 
                 nexts = finalBossOrbManagerService.GetNextTargetAndOrbId();
             }
@@ -3531,7 +3541,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
             }
             else
             {
@@ -3761,6 +3771,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
+                PhysicsRate.UseHostRate();
                 udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
             }
         }

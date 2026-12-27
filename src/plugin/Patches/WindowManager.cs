@@ -5,6 +5,7 @@ using MegabonkTogether.Common.Models;
 using MegabonkTogether.Configuration;
 using MegabonkTogether.Helpers;
 using MegabonkTogether.Patches.Enemies;
+using MegabonkTogether.Scripts;
 using MegabonkTogether.Scripts.Button;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,8 +41,10 @@ namespace MegabonkTogether.Patches
         {
             if (newWindow.name == "Menu")
             {
+                PhysicsRate.Restore();
                 EnemyPatch.EnemiesDistanceThrottler.ClearAll();
                 Plugin.Instance.NetworkHandler.ResetNetworking();
+                Plugin.Instance.NetworkHandler.LeaveMatch();
                 Plugin.Instance.NetPlayersDisplayer.ResetCards();
                 Plugin.Instance.HideModal();
                 Plugin.Instance.ResetWorldSize();
@@ -59,27 +62,12 @@ namespace MegabonkTogether.Patches
                     CoroutineRunner.Instance.Stop(SpawnPlayerPortalPatches.WaitForLobbyCoroutine);
                 }
 
-                if (autoUpdaterService.IsCustomBuild() && hasShownUpdateModal) return;
+                if (!ModConfig.CheckForUpdates.Value || hasShownUpdateModal) return;
 
                 Task.Run(async () =>
                 {
                     await autoUpdaterService.CheckAndUpdate();
-
-                    if (autoUpdaterService.IsAnUpdateAvailable())
-                    {
-                        Plugin.ShowUpdateAvailableModal();
-
-                        if (autoUpdaterService.IsCustomBuild())
-                        {
-                            hasShownUpdateModal = true;
-                        }
-
-                        if (Plugin.Instance.PlayTogetherButton == null)
-                        {
-                            return;
-                        }
-                        Plugin.Instance.PlayTogetherButton.enabled = false;
-                    }
+                    MainThreadDispatcher.Enqueue(OnUpdateChecked);
                 });
             }
 
@@ -100,6 +88,21 @@ namespace MegabonkTogether.Patches
             }
         }
 
+        private static void OnUpdateChecked()
+        {
+            if (!autoUpdaterService.IsAnUpdateAvailable()) return;
+
+            if (Plugin.Instance.PlayTogetherButton != null)
+            {
+                Plugin.Instance.PlayTogetherButton.gameObject.SetActive(false);
+            }
+
+            if (hasShownUpdateModal || WindowManager.activeWindow?.name != "Menu") return;
+
+            hasShownUpdateModal = true;
+            Plugin.ShowUpdateAvailableModal();
+        }
+
         /// <summary>
         /// Re-enable confirm button on character menu when closed
         /// </summary>
@@ -109,7 +112,7 @@ namespace MegabonkTogether.Patches
         {
             if (closedWindow.name == "W_Character" && Plugin.Instance.Mode.Mode == NetworkModeType.Friendlies)
             {
-                var character = closedWindow as CharacterMenu;
+                var character = closedWindow.AsCharacterMenu();
                 character.b_confirm.state = MyButton.EButtonState.Active;
                 character.b_confirm.RefreshState();
             }
@@ -133,13 +136,13 @@ namespace MegabonkTogether.Patches
             {
                 if (playerManagerService.GetAllPlayers().Count() < 2)
                 {
-                    var character = WindowManager.activeWindow as CharacterMenu;
+                    var character = WindowManager.activeWindow.AsCharacterMenu();
                     character.b_confirm.state = MyButton.EButtonState.Inactive;
                     character.b_confirm.RefreshState();
                 }
                 else
                 {
-                    var character = WindowManager.activeWindow as CharacterMenu;
+                    var character = WindowManager.activeWindow.AsCharacterMenu();
                     character.b_confirm.state = MyButton.EButtonState.Active;
                     character.b_confirm.RefreshState();
                 }
@@ -187,7 +190,7 @@ namespace MegabonkTogether.Patches
 
         private static void CreateFriendliesInfoDisplay(Transform parent, Window newWindow)
         {
-            var menu = newWindow as CharacterMenu;
+            var menu = newWindow.AsCharacterMenu();
             var btn = menu.b_confirm;
             DestroyFriendliesInfoDisplay();
 

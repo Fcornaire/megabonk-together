@@ -6,6 +6,16 @@
 #     "Change 2 description",
 # ]
 
+[version."6.0.0"]
+changes = [
+    "Big FPS improvements late in the run, mostly during the ghost phase",
+    "Fixed projectiles piling up on the other player's game, which made long runs slower and slower",
+    "Fixed remote players facing the wrong way (which also made some of their attacks go in the wrong direction)",
+    "Fixed some projectiles having a wrong rotation",
+    "Fixed the rocket explosion playing all along the way instead of once at the impact",
+    "Fixed the auto-update not working (a space in the game folder path was breaking it)"
+]
+
 [version."5.1.1"]
 changes = [
     "Fixed chest soft lock (Shared Experience): Chests could end up with only the banish button",

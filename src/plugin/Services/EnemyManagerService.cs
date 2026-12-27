@@ -30,6 +30,7 @@ namespace MegabonkTogether.Services
         public void RemoveReviverEnemy_Name(Enemy enemy);
         public void RebalanceIfNeededReviverEnemy(Enemy enemy, uint? currentReviver, uint? currentReviverOwner);
         public void ResetReviverSpawnCounts();
+        public IEnumerable<Enemy> NextVisibilityBatch();
     }
     internal class EnemyManagerService : IEnemyManagerService
     {
@@ -42,6 +43,8 @@ namespace MegabonkTogether.Services
         private const float POSITION_TRESHOLD = 0.1f;
         private const float YAW_TRESHOLD = 5.0f;
         private const ushort HP_TRESHOLD = 1;
+        private const uint VISIBILITY_CHECK_STEPS = 10;
+        private uint visibilityStep;
 
         /// <summary>
         /// Server side, retarget enemies when a player dies (or other use case ? )
@@ -51,7 +54,7 @@ namespace MegabonkTogether.Services
             var retargetedEnemies = new List<(uint, uint)>();
             var oldTargetEnemies = spawnedEnemies.Values.Where(enemy =>
             {
-                var currentTargetid = DynamicData.For(enemy).Get<uint?>("targetId");
+                var currentTargetid = EnemyTargets.Get(enemy);
                 if (currentTargetid.HasValue && currentTargetid.Value == oldTargetId)
                 {
                     return true;
@@ -65,7 +68,7 @@ namespace MegabonkTogether.Services
                 var randomIndex = Random.Range(0, currentPlayersAliveExcludingOldOneId.Count());
                 var randomNewTargetId = currentPlayersAliveExcludingOldOneId.ElementAt(randomIndex);
 
-                DynamicData.For(oldEnemy).Set("targetId", randomNewTargetId);
+                EnemyTargets.Set(oldEnemy, randomNewTargetId);
                 var enemyId = GetEnemyByReference(oldEnemy).Key;
 
                 retargetedEnemies.Add((enemyId, randomNewTargetId));
@@ -84,7 +87,7 @@ namespace MegabonkTogether.Services
                     var playerRigidbody = playerId_rigidbody.FirstOrDefault(pr => pr.Item1 == newTargetId).Item2;
                     if (playerRigidbody != null)
                     {
-                        DynamicData.For(enemy).Set("targetId", newTargetId);
+                        EnemyTargets.Set(enemy, newTargetId);
                         enemy.target = playerRigidbody;
                     }
                 }
@@ -211,6 +214,7 @@ namespace MegabonkTogether.Services
         {
             //spawnedEnemies.Select(Enemy => Enemy.Value).ToList().ForEach(enemy => GameObject.Destroy(enemy.gameObject));
             spawnedEnemies.Clear();
+            EnemyTargets.Clear();
             previousSpawnedEnemiesDelta = [];
         }
 
@@ -293,6 +297,18 @@ namespace MegabonkTogether.Services
         public void ResetReviverSpawnCounts()
         {
             reviverSpawnCountPerOwner.Clear();
+        }
+
+        public IEnumerable<Enemy> NextVisibilityBatch()
+        {
+            visibilityStep = (visibilityStep + 1) % VISIBILITY_CHECK_STEPS;
+            foreach (var (id, enemy) in spawnedEnemies)
+            {
+                if ((id + visibilityStep) % VISIBILITY_CHECK_STEPS == 0 && enemy != null)
+                {
+                    yield return enemy;
+                }
+            }
         }
     }
 }

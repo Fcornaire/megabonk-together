@@ -4,12 +4,16 @@ using HarmonyLib;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using MonoMod.Utils;
+using System.Collections.Generic;
 
 namespace MegabonkTogether.Patches.Projectiles
 {
     [HarmonyPatch(typeof(ProjectileBase))]
     internal class ProjectileBasePatches
     {
+        private const int OPACITY_CHECK_FRAMES = 10;
+        private static readonly HashSet<int> hiddenProjectiles = [];
+
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
         private static readonly IProjectileManagerService projectileManagerService = Plugin.Services.GetService<IProjectileManagerService>();
@@ -149,6 +153,12 @@ namespace MegabonkTogether.Patches.Projectiles
                 return;
             }
 
+            var instanceId = __instance.GetInstanceID();
+            if (!hiddenProjectiles.Contains(instanceId) && (UnityEngine.Time.frameCount + instanceId) % OPACITY_CHECK_FRAMES != 0)
+            {
+                return;
+            }
+
             if (playerManagerService.GetNetPlayerByWeapon(__instance.weaponBase) == null)
             {
                 return; // Don't hide local player projectiles
@@ -158,6 +168,15 @@ namespace MegabonkTogether.Patches.Projectiles
 
             var shouldHide = distance == DistanceToPlayer.Far;
             UpdateProjectileOpacity(__instance, shouldHide);
+
+            if (shouldHide)
+            {
+                hiddenProjectiles.Add(instanceId);
+            }
+            else
+            {
+                hiddenProjectiles.Remove(instanceId);
+            }
         }
 
 

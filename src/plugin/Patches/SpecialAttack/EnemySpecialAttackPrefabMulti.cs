@@ -1,4 +1,5 @@
 ﻿using HarmonyLib;
+using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using static EnemySpecialAttackPrefabMulti;
@@ -22,7 +23,7 @@ namespace MegabonkTogether.Patches.SpecialAttack
             {
                 return;
             }
-            var targetId = MonoMod.Utils.DynamicData.For(__instance.__4__this.enemy).Get<uint?>("targetId");
+            var targetId = EnemyTargets.Get(__instance.__4__this.enemy);
             if (targetId.HasValue)
             {
                 playerManagerService.AddGetNetplayerPositionRequest(targetId.Value);
@@ -40,7 +41,7 @@ namespace MegabonkTogether.Patches.SpecialAttack
             {
                 return;
             }
-            var targetId = MonoMod.Utils.DynamicData.For(__instance.__4__this.enemy).Get<uint?>("targetId");
+            var targetId = EnemyTargets.Get(__instance.__4__this.enemy);
             if (targetId.HasValue)
             {
                 playerManagerService.UnqueueNetplayerPositionRequest();

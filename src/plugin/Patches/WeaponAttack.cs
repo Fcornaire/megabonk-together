@@ -1,4 +1,5 @@
 ﻿using Assets.Scripts.Inventory__Items__Pickups.Weapons.Attacks;
+using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes;
 using MegabonkTogether.Services;
@@ -32,6 +33,27 @@ namespace MegabonkTogether.Patches
 
             var netplayer = playerManagerService.GetNetPlayerByWeapon(__instance.weaponBase);
             synchronizationService.OnSpawnedProjectile(projectile, netplayer?.ConnectionId);
+        }
+
+        /// <summary>
+        /// Synchronize projectile end
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(WeaponAttack.ProjectileDone))]
+        public static void ProjectileDone_Prefix(ProjectileBase projectile)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return;
+            }
+
+            var isServer = synchronizationService.IsServerMode() ?? false;
+            if (!isServer)
+            {
+                return;
+            }
+
+            synchronizationService.OnProjectileDone(projectile);
         }
 
         /// <summary>
