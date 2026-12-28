@@ -4,6 +4,7 @@ using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using MonoMod.Utils;
+using UnityEngine;
 
 namespace MegabonkTogether.Patches
 {
@@ -80,6 +81,12 @@ namespace MegabonkTogether.Patches
             var inGame = Il2CppFindHelper.FindAllGameObjects();
             foreach (var obj in inGame)
             {
+                var body = obj.GetComponent<Rigidbody>();
+                if (body != null)
+                {
+                    PhysicsBodies.AlignWithTransform(body);
+                }
+
                 foreach (var prefab in stageData.stageTilePrefabs.flatTilePrefabs)
                 {
                     if (obj.name.StartsWith(prefab.name))

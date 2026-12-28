@@ -52,6 +52,8 @@ namespace MegabonkTogether.Services
         private static event Action<TumbleWeedSpawned> TumbleWeedSpawnedEvents;
         private static event Action<IEnumerable<TumbleWeedModel>> TumbleWeedsUpdateEvents;
         private static event Action<TumbleWeedDespawned> TumbleWeedDespawnedEvents;
+        private static event Action<IEnumerable<TornadoModel>> TornadoesUpdateEvents;
+        private static event Action<IEnumerable<BoulderModel>> BouldersUpdateEvents;
         private static event Action<InteractableCharacterFightEnemySpawned> InteractableCharacterFightEnemySpawnedEvents;
         private static event Action<WantToStartFollowingPickup> WantToStartFollowingPickupEvents;
         private static event Action<ItemAdded> ItemAddedEvents;
@@ -618,6 +620,32 @@ namespace MegabonkTogether.Services
             MainThreadDispatcher.Enqueue(() =>
             {
                 TumbleWeedDespawnedEvents?.Invoke(tumbleWeedDespawned);
+            });
+        }
+
+        public static void SubscribeTornadoesUpdateEvents(Action<IEnumerable<TornadoModel>> action)
+        {
+            TornadoesUpdateEvents += action;
+        }
+
+        public static void OnTornadoesUpdate(IEnumerable<TornadoModel> tornadoes)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                TornadoesUpdateEvents?.Invoke(tornadoes);
+            });
+        }
+
+        public static void SubscribeBouldersUpdateEvents(Action<IEnumerable<BoulderModel>> action)
+        {
+            BouldersUpdateEvents += action;
+        }
+
+        public static void OnBouldersUpdate(IEnumerable<BoulderModel> boulders)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                BouldersUpdateEvents?.Invoke(boulders);
             });
         }
 

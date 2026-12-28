@@ -58,6 +58,9 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 💥 **Fixed the host item damage being applied multiple times**
 - ☠️ **Fixed the game sometimes continuing after everybody died**
 - 🚶 **Fixed enemies sometimes walking away from everybody**
+- 🪨 **Fixed some objects (like boulders, pillars) not being at the same place for everybody**
+- 🏠 **Fixed players sometimes starting inside a building on the desert**
+- 🌪️ **Fixed desert tornadoes not being at the same place for everybody**
 
 ### v5.1.1
 

@@ -2,6 +2,7 @@
 using Assets.Scripts.Managers;
 using Il2CppInterop.Runtime;
 using MegabonkTogether.Configuration;
+using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System.Linq;
@@ -27,6 +28,10 @@ namespace MegabonkTogether.Scripts
         private const float TUMBLEWEED_UPDATE_TICK_RATE = 20f;
         private const float tumbleWeedUpdatetickInterval = 1f / TUMBLEWEED_UPDATE_TICK_RATE;
         private float tumbleWeedUpdateAccumulator = 0f;
+
+        private const float BOULDER_UPDATE_TICK_RATE = 20f;
+        private const float boulderUpdatetickInterval = 1f / BOULDER_UPDATE_TICK_RATE;
+        private float boulderUpdateAccumulator = 0f;
 
         private bool hasStarted = false;
         private bool? hasFoundMatch = null;
@@ -91,6 +96,7 @@ namespace MegabonkTogether.Scripts
                 {
                     enemyUpdateAccumulator += Time.deltaTime;
                     projectileUpdateAccumulator += Time.deltaTime;
+                    boulderUpdateAccumulator += Time.deltaTime;
 
                     if (MapController.runConfig.mapData.eMap == EMap.Desert)
                     {
@@ -123,12 +129,23 @@ namespace MegabonkTogether.Scripts
                 if (ConsumeTick(ref tumbleWeedUpdateAccumulator, tumbleWeedUpdatetickInterval))
                 {
                     udpClientService.UpdateTumbleWeeds();
+                    udpClientService.UpdateTornadoes();
+                }
+
+                if (ConsumeTick(ref boulderUpdateAccumulator, boulderUpdatetickInterval))
+                {
+                    udpClientService.UpdateBoulders();
                 }
             }
             catch (System.Exception ex)
             {
                 Plugin.Log.LogError($"NetworkHandler Update error: {ex}");
             }
+        }
+
+        public void FixedUpdate()
+        {
+            BouldersHelper.Follow();
         }
 
         private static bool ConsumeTick(ref float accumulator, float interval)

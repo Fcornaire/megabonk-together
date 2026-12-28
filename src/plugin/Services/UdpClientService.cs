@@ -56,6 +56,8 @@ namespace MegabonkTogether.Services
         public void UpdateEnemies();
         public void UpdateProjectiles();
         public void UpdateTumbleWeeds();
+        public void UpdateTornadoes();
+        public void UpdateBoulders();
 
         public void Reset();
         public void GameOver();
@@ -681,6 +683,12 @@ namespace MegabonkTogether.Services
                         break;
                     case TumbleWeedsUpdate tumbleWeedsUpdate:
                         EventManager.OnTumbleWeedsUpdate(tumbleWeedsUpdate.TumbleWeeds);
+                        break;
+                    case TornadoesUpdate tornadoesUpdate:
+                        EventManager.OnTornadoesUpdate(tornadoesUpdate.Tornadoes);
+                        break;
+                    case BouldersUpdate bouldersUpdate:
+                        EventManager.OnBouldersUpdate(bouldersUpdate.Boulders);
                         break;
                     case TumbleWeedDespawned tumbleWeedDespawned:
                         EventManager.OnTumbleWeedDespawned(tumbleWeedDespawned);
@@ -1355,6 +1363,51 @@ namespace MegabonkTogether.Services
             }
 
             SendTumbleWeedsUpdate();
+        }
+
+        public void UpdateTornadoes()
+        {
+            if (isGameOver || !EnsureIsHost())
+            {
+                return;
+            }
+
+            var tornadoes = TornadoesHelper.GetUpdates();
+            if (tornadoes.Count == 0)
+            {
+                return;
+            }
+
+            var message = new TornadoesUpdate
+            {
+                Tornadoes = [.. tornadoes],
+            };
+
+            byte[] serialized = MemoryPackSerializer.Serialize<IGameNetworkMessage>(message);
+            var deliveryMethod = serialized.Length >= MAX_PACKET_SIZE_BYTES ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable;
+
+            SendToAllClients(serialized, deliveryMethod);
+        }
+
+        public void UpdateBoulders()
+        {
+            if (isGameOver || !EnsureIsHost())
+            {
+                return;
+            }
+
+            var boulders = BouldersHelper.GetUpdates();
+            if (boulders.Count == 0)
+            {
+                return;
+            }
+
+            var message = new BouldersUpdate
+            {
+                Boulders = [.. boulders],
+            };
+
+            SendToAllClients(message, DeliveryMethod.ReliableOrdered);
         }
 
         private void UpdateLocalPlayer()

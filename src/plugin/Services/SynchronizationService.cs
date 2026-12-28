@@ -156,7 +156,13 @@ namespace MegabonkTogether.Services
         private readonly Dictionary<EEnemy, Material> clonedExtraEnemyMaterials = [];
         private Coroutine newObjectToSpawnRoutine;
         private Coroutine pendingEnemySpawnRoutine;
+        private Coroutine sendSettledObjectsRoutine;
+        private readonly List<(uint id, Rigidbody body)> settlingObjects = [];
         private const int MAX_ENEMY_SPAWNS_PER_FRAME = 32;
+        private const float SETTLE_MAX_DURATION = 30f;
+        private const float SETTLE_REST_DURATION = 2f;
+        private const float SETTLE_REST_SPEED = 0.1f;
+        private const float SETTLE_MIN_HEIGHT = -500f;
         private readonly ConcurrentDictionary<uint, ICollection<uint>> shrineChargingPlayers = new();
         private readonly ConcurrentDictionary<uint, ICollection<uint>> pylonChargingPlayers = new();
         private readonly ConcurrentDictionary<uint, ICollection<uint>> lampsChargingPlayers = [];
@@ -238,6 +244,8 @@ namespace MegabonkTogether.Services
             EventManager.SubscribeTumbleWeedSpawnedEvents(OnReceivedTumbleWeedSpawned);
             EventManager.SubscribeTumbleWeedsUpdateEvents(OnReceivedTumbleWeedsUpdate);
             EventManager.SubscribeTumbleWeedDespawnedEvents(OnReceivedTumbleWeedDespawned);
+            EventManager.SubscribeTornadoesUpdateEvents(OnReceivedTornadoesUpdate);
+            EventManager.SubscribeBouldersUpdateEvents(OnReceivedBouldersUpdate);
             EventManager.SubscribeInteractableCharacterFightEnemySpawnedEvents(OnReceivedInteractableFightEnemySpawned);
             EventManager.SubscribeWantToStartFollowingPickupEvents(OnReceivedWantToStartFollowingPickup);
             EventManager.SubscribeItemAddedEvents(OnReceivedItemAdded);
@@ -313,7 +321,56 @@ namespace MegabonkTogether.Services
                 return; //Game not started yet, ignore menu interactables !
             }
             var id = spawnedObjectManagerService.AddSpawnedObject(obj);
+
+            var boulder = obj.GetComponent<Boulder>();
+            if (boulder != null)
+            {
+                BouldersHelper.RegisterOnHost(id, boulder);
+                SendSpawnedObject(id, obj);
+                return;
+            }
+
+            var body = obj.GetComponent<Rigidbody>();
+            if (body != null && !body.isKinematic)
+            {
+                settlingObjects.Add((id, body));
+                sendSettledObjectsRoutine ??= CoroutineRunner.Instance.Run(SendObjectsOnceSettled());
+                return;
+            }
+
             SendSpawnedObject(id, obj);
+        }
+
+        private IEnumerator SendObjectsOnceSettled()
+        {
+            while (currentState != State.Started)
+            {
+                yield return null;
+            }
+
+            var deadline = Time.time + SETTLE_MAX_DURATION;
+            var restingSince = Time.time;
+            while (Time.time - restingSince < SETTLE_REST_DURATION && Time.time < deadline)
+            {
+                yield return new WaitForSeconds(0.1f);
+
+                settlingObjects.RemoveAll(o => o.body == null || o.body.position.y < SETTLE_MIN_HEIGHT);
+                if (settlingObjects.Any(o => o.body.velocity.magnitude > SETTLE_REST_SPEED))
+                {
+                    restingSince = Time.time;
+                }
+            }
+
+            foreach (var (id, body) in settlingObjects)
+            {
+                if (body != null)
+                {
+                    SendSpawnedObject(id, body.gameObject);
+                }
+            }
+
+            settlingObjects.Clear();
+            sendSettledObjectsRoutine = null;
         }
 
         public void OnNewObjectToSpawn(SpawnedObject toSpawn)
@@ -404,6 +461,13 @@ namespace MegabonkTogether.Services
             spawned.transform.position = toSpawn.Position.ToUnityVector3();
             spawned.transform.rotation = toSpawn.Rotation.ToUnityQuaternion();
             spawned.transform.localScale = toSpawn.Scale.ToUnityVector3();
+            PhysicsBodies.AlignWithTransform(spawned);
+
+            var boulder = spawned.GetComponent<Boulder>();
+            if (boulder != null)
+            {
+                BouldersHelper.RegisterOnClient(toSpawn.Id, boulder);
+            }
 
             spawnedObjectManagerService.SetSpawnedObject(toSpawn.Id, spawned);
 
@@ -717,6 +781,12 @@ namespace MegabonkTogether.Services
 
         public void PrepareForNextLevel()
         {
+            CoroutineRunner.Instance.Stop(sendSettledObjectsRoutine);
+            sendSettledObjectsRoutine = null;
+            settlingObjects.Clear();
+            BouldersHelper.Clear();
+            TornadoesHelper.Clear();
+
             spawnedObjectManagerService.ResetForNextLevel();
             enemyManagerService.ResetForNextLevel();
             projectileManagerService.ResetForNextLevel();
@@ -760,6 +830,7 @@ namespace MegabonkTogether.Services
                 if (currentState == State.Started)
                 {
                     var canSpawn = toSpawns.Count > 0;
+                    var hasNewObjects = canSpawn;
                     var unspawnedYet = new List<SpawnedObject>();
                     while (canSpawn)
                     {
@@ -770,13 +841,18 @@ namespace MegabonkTogether.Services
                                 unspawnedYet.Add(toSpawn);
                             }
                         }
-                        canSpawn = toSpawns.Count > 0;
+                        canSpawn = !toSpawns.IsEmpty;
                     }
 
                     foreach (var item in unspawnedYet) //Add back to retry later
                     {
                         logger.LogWarning($"Retrying spawn for object: {item.PrefabName}");
                         toSpawns.Add(item);
+                    }
+
+                    if (hasNewObjects)
+                    {
+                        PlayerSpawnArea.MoveIfCovered();
                     }
 
                     var canUpdate = toUpdate.Count > 0;
@@ -4088,6 +4164,22 @@ namespace MegabonkTogether.Services
             Plugin.Instance.CAN_SPAWN_TORNADOES = true;
             EffectManager.Instance.SpawnTornadoes(spawned.Amount);
             Plugin.Instance.CAN_SPAWN_TORNADOES = false;
+        }
+
+        private void OnReceivedTornadoesUpdate(IEnumerable<TornadoModel> tornadoes)
+        {
+            foreach (var tornado in tornadoes)
+            {
+                TornadoesHelper.Follow(tornado);
+            }
+        }
+
+        private void OnReceivedBouldersUpdate(IEnumerable<BoulderModel> boulders)
+        {
+            foreach (var boulder in boulders)
+            {
+                BouldersHelper.SetTarget(boulder);
+            }
         }
 
         public void OnStormStarted(DesertStorm desertStorm)

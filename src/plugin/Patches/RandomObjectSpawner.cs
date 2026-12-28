@@ -55,10 +55,11 @@ namespace MegabonkTogether.Patches
 
             foreach (var prefab in randomObject.prefabs)
             {
+                var spawnedName = $"{prefab.name}(Clone)";
                 var inGame = Il2CppFindHelper.FindAllGameObjects();
                 foreach (var obj in inGame)
                 {
-                    if (obj.name.StartsWith(prefab.name) && obj.name != "BarrelMesh" && obj.name != "ArchCollider")
+                    if (obj.name == spawnedName)
                     {
                         if (prefab.name.Contains("Microwave"))
                         {

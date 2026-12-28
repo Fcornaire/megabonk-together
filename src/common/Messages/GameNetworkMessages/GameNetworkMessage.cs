@@ -74,6 +74,8 @@ namespace MegabonkTogether.Common.Messages
     [MemoryPackUnion(67, typeof(GoldChanged))]
     [MemoryPackUnion(68, typeof(KillingHit))]
     [MemoryPackUnion(69, typeof(EnemyDebuffed))]
+    [MemoryPackUnion(70, typeof(TornadoesUpdate))]
+    [MemoryPackUnion(71, typeof(BouldersUpdate))]
     public partial interface IGameNetworkMessage
     {
 
