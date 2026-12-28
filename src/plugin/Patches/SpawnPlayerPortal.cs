@@ -1,9 +1,11 @@
-﻿using Assets.Scripts.Utility;
+﻿using Assets.Scripts.Inventory__Items__Pickups.Items;
+using Assets.Scripts.Utility;
 using HarmonyLib;
 using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using Utility;
@@ -68,20 +70,40 @@ namespace MegabonkTogether.Patches
 
             synchronizationService.TransitionToState(GameEvent.Ready);
 
+            yield return new WaitForSeconds(0.17f);
+
             while (!synchronizationService.IsLobbyReady())
             {
+                if (!MyTime.paused)
+                {
+                    MyTime.Pause(); //The game unpauses itself once the portal is done
+                }
+
                 dotAnimTimer += Time.unscaledDeltaTime;
                 if (dotAnimTimer >= 1f)
                 {
                     dotAnimTimer = 0f;
                     dotCount = (dotCount + 1) % 4;
-                    string dots = new string('.', dotCount);
+                    string dots = new('.', dotCount);
                     synchronizeText.text = $"Waiting for other players {dots}";
                 }
 
                 Plugin.Log.LogInfo("Lobby not ready yet, waiting...");
 
                 yield return new WaitForSeconds(0.17f);
+
+                if (playerManagerService.GetAllPlayers().Count() < 2) //Everybody left while we were waiting
+                {
+                    Plugin.StartNotification(
+                        ("MegabonkTogether", "AllPlayerDisconnected"),
+                        ("MegabonkTogether", "AllPlayerDisconnected_Description"),
+                        [],
+                        AudioManager.Instance.uiAbort,
+                        item: EItem.BobDead
+                    );
+                    Plugin.GoToMainMenu();
+                    yield break;
+                }
             }
 
             Plugin.Log.LogInfo("Lobby is ready, starting the game");
