@@ -165,11 +165,12 @@ namespace MegabonkTogether.Patches.Unity
 
         private static IntPtr GetBodyPosition(IntPtr result, IntPtr self, IntPtr method)
         {
-            if (playerManagerService.HasNetplayerPosition && synchronizationService.HasNetplaySessionStarted())
+            var ownerId = playerManagerService.BodyPositionOwnerId;
+            if (ownerId.HasValue && synchronizationService.HasNetplaySessionStarted())
             {
                 try
                 {
-                    var netPlayer = playerManagerService.GetNetPlayerByNetplayId(playerManagerService.PeakNetplayerPosition() ?? 0);
+                    var netPlayer = playerManagerService.GetNetPlayerByNetplayId(ownerId.Value);
                     if (netPlayer != null)
                     {
                         *(Vector3*)result = netPlayer.Model.transform.position;
