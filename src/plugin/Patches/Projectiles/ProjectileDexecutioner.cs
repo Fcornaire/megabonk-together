@@ -10,6 +10,7 @@ namespace MegabonkTogether.Patches.Projectiles
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
+        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         [HarmonyPrefix]
         [HarmonyPatch(nameof(ProjectileDexecutioner.MyUpdate))]
@@ -103,8 +104,9 @@ namespace MegabonkTogether.Patches.Projectiles
 
         [HarmonyPrefix]
         [HarmonyPatch(nameof(ProjectileDexecutioner.CheckZone))]
-        public static bool CheckZone_Prefix(ProjectileDexecutioner __instance)
+        public static bool CheckZone_Prefix(ProjectileDexecutioner __instance, out uint? __state)
         {
+            __state = trackerService.CurrentAttackerId;
             if (!synchronizationService.HasNetplaySessionStarted())
             {
                 return true;
@@ -119,6 +121,7 @@ namespace MegabonkTogether.Patches.Projectiles
             {
                 return true;
             }
+            trackerService.SetAttacker(netPlayer.ConnectionId);
             playerManagerService.AddGetNetplayerPositionRequest(netPlayer.ConnectionId);
             return true;
         }
@@ -142,6 +145,13 @@ namespace MegabonkTogether.Patches.Projectiles
                 return;
             }
             playerManagerService.UnqueueNetplayerPositionRequest();
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(ProjectileDexecutioner.CheckZone))]
+        public static void CheckZone_Finalizer(uint? __state)
+        {
+            trackerService.RestoreAttacker(__state);
         }
     }
 }

@@ -29,6 +29,8 @@ namespace MegabonkTogether.Services
         private static event Action<StoppingChargingShrine> StoppingChargingShrineEvents;
         private static event Action<EnemyExploder> EnemyExploderEvents;
         private static event Action<EnemyDamaged> EnemyDamagedEvents;
+        private static event Action<KillingHit> KillingHitEvents;
+        private static event Action<EnemyDebuffed> EnemyDebuffedEvents;
         private static event Action<SpawnedEnemySpecialAttack> SpawnedEnemySpecialAttackEvents;
         private static event Action<StartingChargingPylon> StartingChargingPylonEvents;
         private static event Action<StoppingChargingPylon> StoppingChargingPylonEvents;
@@ -320,6 +322,32 @@ namespace MegabonkTogether.Services
             MainThreadDispatcher.Enqueue(() =>
             {
                 EnemyDamagedEvents?.Invoke(enemyDamaged);
+            });
+        }
+
+        public static void SubscribeKillingHitEvents(Action<KillingHit> action)
+        {
+            KillingHitEvents += action;
+        }
+
+        public static void OnKillingHit(KillingHit killingHit)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                KillingHitEvents?.Invoke(killingHit);
+            });
+        }
+
+        public static void SubscribeEnemyDebuffedEvents(Action<EnemyDebuffed> action)
+        {
+            EnemyDebuffedEvents += action;
+        }
+
+        public static void OnEnemyDebuffed(EnemyDebuffed enemyDebuffed)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                EnemyDebuffedEvents?.Invoke(enemyDebuffed);
             });
         }
 

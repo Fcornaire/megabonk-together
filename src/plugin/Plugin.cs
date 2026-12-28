@@ -71,6 +71,7 @@ namespace MegabonkTogether
         public static bool CAN_SPAWN_PICKUPS = false;
         public static bool CAN_SPAWN_CHESTS = false;
         public static bool CAN_SEND_MESSAGES = true;
+        public static bool CAN_SEND_DEBUFFS = false;
         public static bool CAN_ENEMY_EXPLODE = false;
         public static bool CAN_ENEMY_USE_SPECIAL_ATTACK = false;
         public bool CAN_SPAWN_TORNADOES = false;

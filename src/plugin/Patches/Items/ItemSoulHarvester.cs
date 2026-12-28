@@ -30,16 +30,7 @@ namespace MegabonkTogether.Patches.Items
                 return false;
             }
 
-            var tracks = trackerService.GetPlayerTrack();
-
-            if (tracks.itemProcs == 0)
-            {
-                return false;
-            }
-
-            tracks.itemProcs--;
-
-            return true;
+            return trackerService.IsLocalKill(enemy);
         }
     }
 }

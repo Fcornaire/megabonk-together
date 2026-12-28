@@ -1,5 +1,7 @@
 ﻿using Assets.Scripts.Inventory__Items__Pickups;
+using Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive;
 using Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementations;
+using Assets.Scripts.Inventory__Items__Pickups.Items;
 using Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
 using BepInEx.Logging;
@@ -69,6 +71,8 @@ namespace MegabonkTogether.Services
         public bool IsRemoteTomeInventory(TomeInventory instance);
         public bool IsANetPlayerAbility(PassiveAbilityBullseye instance);
         public bool IsRemoteItem(ItemGhost instance);
+        public uint? GetItemOwnerId(ItemBase item);
+        public uint? GetPassiveOwnerId(PassiveAbility passive);
         public void RemovePlayer(uint clientConnectionId);
     }
 
@@ -572,6 +576,26 @@ namespace MegabonkTogether.Services
         public bool IsRemoteItem(ItemGhost instance)
         {
             return GetAllSpawnedNetPlayers().Any(netPlayer => netPlayer.Inventory.itemInventory.items.ContainsValue(instance));
+        }
+
+        public uint? GetItemOwnerId(ItemBase item)
+        {
+            return GetInventoryOwnerId(inventory => inventory.itemInventory?.Pointer == item.itemInventoryRef?.Pointer);
+        }
+
+        public uint? GetPassiveOwnerId(PassiveAbility passive)
+        {
+            return GetInventoryOwnerId(inventory => inventory.passiveAbility?.Pointer == passive.Pointer);
+        }
+
+        private uint? GetInventoryOwnerId(Func<PlayerInventory, bool> isOwner)
+        {
+            if (isOwner(GameManager.Instance.player.inventory))
+            {
+                return localConnectionId;
+            }
+
+            return spawnedPlayers.Values.FirstOrDefault(netPlayer => netPlayer.Inventory != null && isOwner(netPlayer.Inventory))?.ConnectionId;
         }
     }
 }

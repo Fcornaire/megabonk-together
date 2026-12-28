@@ -51,6 +51,11 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 🎯 **Fixed some projectiles having a wrong rotation**
 - 💥 **Fixed the rocket explosion playing all along the way**: It now plays once, at the impact
 - 🔄 **Fixed the auto-update not working for some users**. If the update message keeps coming back, install this version manually once
+- 💀 **Fixed kills being credited to the wrong player**: Kill count, money and items triggering on kill
+- 🎁 **Fixed items and passives triggering on the other players hits and kills**: On-hit items, lifesteal and other now only react to their owner
+- 🧪 **Fixed debuffs from items doing nothing when applied by a player who is not the host**: Poison, burn,...
+- ✨ **Fixed on-hit items missing some hits, and Echo Shard not working**
+- 💥 **Fixed the host item damage being applied multiple times**
 
 ### v5.1.1
 

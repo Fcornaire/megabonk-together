@@ -17,6 +17,6 @@ namespace MegabonkTogether.Helpers
 
         public static void Clear() => targets.Clear();
 
-        private static IntPtr PointerOf(Enemy enemy) => ((Il2CppObjectBase)(object)enemy).Pointer;
+        public static IntPtr PointerOf(Enemy enemy) => ((Il2CppObjectBase)(object)enemy).Pointer;
     }
 }

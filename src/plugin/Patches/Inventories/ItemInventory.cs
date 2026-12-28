@@ -1,4 +1,5 @@
-﻿using Assets.Scripts.Inventory__Items__Pickups.Items;
+﻿using Assets.Scripts.Actors;
+using Assets.Scripts.Inventory__Items__Pickups.Items;
 using HarmonyLib;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +10,7 @@ namespace MegabonkTogether.Patches.Inventories
     internal static class ItemInventoryPatches
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
+        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
 
         /// <summary>
@@ -49,6 +51,22 @@ namespace MegabonkTogether.Patches.Inventories
             }
 
             synchronizationService.OnItemRemoved(eItem);
+        }
+
+        /// <summary>
+        /// On hit items react only to the local player's own hits
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(ItemInventory.PostDamage))]
+        public static bool PostDamage_Prefix(DamageContainer dc)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return true;
+            }
+
+            var isServer = synchronizationService.IsServerMode() ?? false;
+            return trackerService.IsLocalHit() && (isServer || trackerService.IsReplayedDamage(dc));
         }
     }
 }

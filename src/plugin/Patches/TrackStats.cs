@@ -26,16 +26,17 @@ namespace MegabonkTogether.Patches
                 return true;
             }
 
-            var tracks = trackerService.GetPlayerTrack();
+            return trackerService.IsLocalKill(enemy);
+        }
 
-            if (tracks.kills == 0)
-            {
-                return false;
-            }
-
-            tracks.kills--;
-
-            return true;
+        /// <summary>
+        /// Damage dealt by the local player only
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(TrackStats.OnEnemyDamage))]
+        public static bool OnEnemyDamage_Prefix()
+        {
+            return !synchronizationService.HasNetplaySessionStarted() || trackerService.IsLocalHit();
         }
     }
 }

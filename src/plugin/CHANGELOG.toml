@@ -13,7 +13,13 @@ changes = [
     "Fixed remote players facing the wrong way (which also made some of their attacks go in the wrong direction)",
     "Fixed some projectiles having a wrong rotation",
     "Fixed the rocket explosion playing all along the way instead of once at the impact",
-    "Fixed the auto-update not working (a space in the game folder path was breaking it)"
+    "Fixed the auto-update not working (a space in the game folder path was breaking it)",
+    "Fixed kills being credited to the wrong player",
+    "Fixed items and passives triggering on the other players",
+    "Fixed debuffs from items (like poison, burn, ...) doing nothing when applied by a player",
+    "Fixed on hit items missing some hits",
+    "Echo Shard should also be fixed",
+    "Fixed the host item damage being applied multiple times"
 ]
 
 [version."5.1.1"]

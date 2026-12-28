@@ -26,16 +26,7 @@ namespace MegabonkTogether.Patches
                 return true;
             }
 
-
-            var tracks = trackerService.GetPlayerTrack();
-            if (tracks.moneyFlying == 0)
-            {
-                return false;
-            }
-
-            tracks.moneyFlying--;
-
-            return true;
+            return trackerService.IsLocalKill(enemy);
         }
 
     }

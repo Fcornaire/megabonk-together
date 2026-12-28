@@ -5,6 +5,7 @@ using Assets.Scripts.Actors;
 using Assets.Scripts.Actors.Enemies;
 using Assets.Scripts.Camera;
 using Assets.Scripts.Game.Combat;
+using Assets.Scripts.Game.Combat.EnemyDebuffs;
 using Assets.Scripts.Game.Combat.EnemySpecialAttacks;
 using Assets.Scripts.Game.Other;
 using Assets.Scripts.Game.Spawning.New.Timelines;
@@ -96,6 +97,7 @@ namespace MegabonkTogether.Services
         public void OnPickupSpawned(Pickup result, EPickup ePickup, Vector3 pos, int value);
         public void OnEnemyExploder(Enemy enemy);
         public void OnEnemyDamaged(Enemy instance, DamageContainer damageContainer);
+        public void OnEnemyDebuffed(Enemy enemy, EDebuff debuff, float duration, int stacks);
         public void OnSpawnedEnemySpecialAttack(Enemy enemy, EnemySpecialAttack attack);
 
         public void PrepareForNextLevel();
@@ -212,6 +214,8 @@ namespace MegabonkTogether.Services
             EventManager.SubscribeStoppingChargingShrineEvents(OnReceivedStoppingChargingShrine);
             EventManager.SubscribeEnemyExploderEvents(OnReceivedEnemyExploder);
             EventManager.SubscribeEnemyDamagedEvents(OnReceivedEnemyDamaged);
+            EventManager.SubscribeKillingHitEvents(OnReceivedKillingHit);
+            EventManager.SubscribeEnemyDebuffedEvents(OnReceivedEnemyDebuffed);
             EventManager.SubscribeSpawnedEnemySpecialAttackEvents(OnReceivedSpawnedEnemySpecialAttack);
             EventManager.SubscribeStartingChargingPylonEvents(OnReceivedStartingToChargingPylon);
             EventManager.SubscribeStoppingChargingPylonEvents(OnReceivedStoppingChargingPylon);
@@ -719,6 +723,7 @@ namespace MegabonkTogether.Services
             projectileManagerService.ResetForNextLevel();
             pickupManagerService.ResetForNextLevel();
             chestManagerService.ResetForNextLevel();
+            trackerService.ResetForNextLevel();
             specificDesertGraves.Clear();
             currentCoffin = null;
 
@@ -1510,22 +1515,9 @@ namespace MegabonkTogether.Services
                 return; //Might already be dead
             }
 
-            IGameNetworkMessage message = new EnemyDamaged
-            {
-                EnemyId = enemySpawned.Key,
-                Damage = damageContainer.damage,
-                DamageEffect = (int)damageContainer.damageEffect,
-                DamageBlockedByArmor = damageContainer.damageBlockedByArmor,
-                DamageSource = damageContainer.damageSource,
-                DamageIsCrit = damageContainer.crit,
-                DamageProcCoefficient = damageContainer.procCoefficient,
-                DamageElement = (int)damageContainer.element,
-                DamageFlags = (int)damageContainer.flags,
-                DamageKnockback = damageContainer.knockback,
-                AttackerId = playerManagerService.GetLocalPlayer().ConnectionId
-            };
-
             var isHost = IsServerMode() ?? false;
+            IGameNetworkMessage message = CreateEnemyDamaged(enemySpawned.Key, damageContainer);
+
             if (isHost)
             {
                 udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.Unreliable); //TODO: Can be unreliable i think ?
@@ -1536,16 +1528,31 @@ namespace MegabonkTogether.Services
             }
         }
 
-        private void OnReceivedEnemyDamaged(EnemyDamaged damaged)
+        private EnemyDamaged CreateEnemyDamaged(uint enemyId, DamageContainer damageContainer)
         {
-            var enemy = enemyManagerService.GetEnemyById(damaged.EnemyId);
-            if (enemy == null)
-            {
-                return; //Might already be dead
-            }
+            var isHost = IsServerMode() ?? false;
 
-            var damageContainer = new DamageContainer(damaged.DamageProcCoefficient, damaged.DamageSource)
+            return new EnemyDamaged
             {
+                EnemyId = enemyId,
+                Damage = damageContainer.damage,
+                DamageEffect = (int)damageContainer.damageEffect,
+                DamageBlockedByArmor = damageContainer.damageBlockedByArmor,
+                DamageSource = damageContainer.damageSource,
+                DamageIsCrit = damageContainer.crit,
+                DamageProcCoefficient = damageContainer.procCoefficient,
+                DamageElement = (int)damageContainer.element,
+                DamageFlags = (int)damageContainer.flags,
+                DamageKnockback = damageContainer.knockback,
+                AttackerId = (isHost ? trackerService.CurrentAttackerId : null) ?? playerManagerService.GetLocalPlayer().ConnectionId
+            };
+        }
+
+        private static DamageContainer CreateDamageContainer(Enemy enemy, EnemyDamaged damaged)
+        {
+            return new DamageContainer(damaged.DamageProcCoefficient, damaged.DamageSource)
+            {
+                enemy = enemy,
                 damage = damaged.Damage,
                 damageEffect = (EDamageEffect)damaged.DamageEffect,
                 damageBlockedByArmor = damaged.DamageBlockedByArmor,
@@ -1555,18 +1562,123 @@ namespace MegabonkTogether.Services
                 knockback = damaged.DamageKnockback,
                 damageSource = damaged.DamageSource
             };
+        }
+
+        private void OnReceivedEnemyDamaged(EnemyDamaged damaged)
+        {
+            var enemy = enemyManagerService.GetEnemyById(damaged.EnemyId);
+            if (enemy == null)
+            {
+                return;
+            }
+
+            var damageContainer = CreateDamageContainer(enemy, damaged);
 
             Plugin.Instance.CAN_DAMAGE_ENEMIES = true;
             playerManagerService.AddGetNetplayerPositionRequest(damaged.AttackerId);
-            trackerService.SetCurrentPlayerId(damaged.AttackerId);
+            var previousAttacker = trackerService.SetAttacker(damaged.AttackerId);
+            trackerService.ReplayedDamage = damageContainer;
 
-            enemy.Damage(damageContainer);
+            try
+            {
+                enemy.Damage(damageContainer);
 
-            trackerService.UnsetCurrentPlayerId();
-            playerManagerService.UnqueueNetplayerPositionRequest();
-            Plugin.Instance.CAN_DAMAGE_ENEMIES = false;
+                Plugin.Instance.CAN_DAMAGE_ENEMIES = false;
+                ProcOnHitItems(damageContainer);
+            }
+            finally
+            {
+                trackerService.ReplayedDamage = null;
+                trackerService.RestoreAttacker(previousAttacker);
+                playerManagerService.UnqueueNetplayerPositionRequest();
+                Plugin.Instance.CAN_DAMAGE_ENEMIES = false;
+            }
         }
 
+        private void OnReceivedKillingHit(KillingHit killingHit)
+        {
+            var enemy = enemyManagerService.GetEnemyById(killingHit.Hit.EnemyId);
+            if (enemy == null || !playerManagerService.IsLocalConnectionId(killingHit.Hit.AttackerId))
+            {
+                return;
+            }
+
+            var damageContainer = CreateDamageContainer(enemy, killingHit.Hit);
+            damageContainer.isExecute = killingHit.IsExecute;
+
+            var previousAttacker = trackerService.SetAttacker(killingHit.Hit.AttackerId);
+            trackerService.ReplayedDamage = damageContainer;
+
+            try
+            {
+                if (!enemy.IsFinalBoss())
+                {
+                    Enemy.A_Damage?.Invoke(enemy, damageContainer);
+                }
+
+                ProcOnHitItems(damageContainer);
+            }
+            finally
+            {
+                trackerService.ReplayedDamage = null;
+                trackerService.RestoreAttacker(previousAttacker);
+            }
+        }
+
+        private void ProcOnHitItems(DamageContainer damageContainer)
+        {
+            if (trackerService.IsLocalHit())
+            {
+                Plugin.CAN_SEND_DEBUFFS = true;
+
+                try
+                {
+                    GameManager.Instance.player.inventory.itemInventory.PostDamage(damageContainer);
+                }
+                finally
+                {
+                    Plugin.CAN_SEND_DEBUFFS = false;
+                }
+            }
+        }
+
+        public void OnEnemyDebuffed(Enemy enemy, EDebuff debuff, float duration, int stacks)
+        {
+            var enemySpawned = enemyManagerService.GetEnemyByReference(enemy);
+            if (enemySpawned.Value == null)
+            {
+                return;
+            }
+
+            udpClientService.SendToHost(new EnemyDebuffed
+            {
+                EnemyId = enemySpawned.Key,
+                OwnerId = playerManagerService.GetLocalPlayer().ConnectionId,
+                Debuff = (int)debuff,
+                Duration = duration,
+                Stacks = stacks
+            }, LiteNetLib.DeliveryMethod.ReliableOrdered);
+        }
+
+        private void OnReceivedEnemyDebuffed(EnemyDebuffed debuffed)
+        {
+            var enemy = enemyManagerService.GetEnemyById(debuffed.EnemyId);
+            if (enemy == null)
+            {
+                return;
+            }
+
+            var previousAttacker = trackerService.SetAttacker(debuffed.OwnerId);
+
+            try
+            {
+                enemy.AddDebuff((EDebuff)debuffed.Debuff, null, debuffed.Duration, debuffed.Stacks);
+            }
+            finally
+            {
+                trackerService.RestoreAttacker(previousAttacker);
+            }
+        }
 
         public void OnEnemyDied(Enemy enemy, DamageContainer dc = null, uint? diedByOwnerId = null)
         {
@@ -1592,6 +1704,15 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
+                if (dc?.damage > 0 && diedByOwnerId.HasValue && playerManagerService.IsRemoteConnectionId(diedByOwnerId.Value))
+                {
+                    udpClientService.SendToAllClients(new KillingHit
+                    {
+                        Hit = CreateEnemyDamaged(enemySpawned.Key, dc),
+                        IsExecute = dc.isExecute
+                    }, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                }
+
                 udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
             }
             else
@@ -1624,25 +1745,21 @@ namespace MegabonkTogether.Services
             damageContainer.procCoefficient = died.DamageProcCoefficient;
 
             Plugin.CAN_SEND_MESSAGES = false;
-            trackerService.SetCurrentPlayerId(died.DiedByOwnerId);
+            var previousAttacker = trackerService.SetAttacker(died.DiedByOwnerId);
 
-            enemy.EnemyDied(damageContainer);
-
-            trackerService.UnsetCurrentPlayerId();
-            Plugin.CAN_SEND_MESSAGES = true;
+            try
+            {
+                enemy.EnemyDied(damageContainer);
+            }
+            finally
+            {
+                trackerService.RestoreAttacker(previousAttacker);
+                Plugin.CAN_SEND_MESSAGES = true;
+            }
 
             var isHost = IsServerMode() ?? false;
             if (!isHost)
             {
-                if (playerManagerService.IsLocalConnectionId(died.DiedByOwnerId))
-                {
-                    foreach (var item in GameManager.Instance.player.inventory.itemInventory.items)
-                    {
-                        var actualItem = item.Value;
-                        actualItem.ProcOnHitEffects(damageContainer);
-                    }
-                }
-
                 if (enemy.IsStageBoss() && !enemy.IsFinalBoss()) //Manually invoke boss defeated event client side
                 {
                     OnBossDefeated();
@@ -3874,7 +3991,7 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            var ownerId = playerManagerService.GetLocalPlayer().ConnectionId;
+            var ownerId = trackerService.CurrentAttackerId ?? playerManagerService.GetLocalPlayer().ConnectionId;
 
             IGameNetworkMessage message = new LightningStrike
             {
@@ -3918,14 +4035,23 @@ namespace MegabonkTogether.Services
             damageContainer.procCoefficient = lightningStrike.DamageProcCoefficient;
 
             Plugin.CAN_SEND_MESSAGES = false;
-            WeaponUtility.LightningStrike(
-                enemy,
-                lightningStrike.Bounces,
-                damageContainer,
-                lightningStrike.BounceRange,
-                lightningStrike.BounceProcCoefficient
-            );
-            Plugin.CAN_SEND_MESSAGES = true;
+            var previousAttacker = trackerService.SetAttacker(lightningStrike.OwnerId);
+
+            try
+            {
+                WeaponUtility.LightningStrike(
+                    enemy,
+                    lightningStrike.Bounces,
+                    damageContainer,
+                    lightningStrike.BounceRange,
+                    lightningStrike.BounceProcCoefficient
+                );
+            }
+            finally
+            {
+                trackerService.RestoreAttacker(previousAttacker);
+                Plugin.CAN_SEND_MESSAGES = true;
+            }
         }
 
         public void OnTornadoesSpawned(int amount)

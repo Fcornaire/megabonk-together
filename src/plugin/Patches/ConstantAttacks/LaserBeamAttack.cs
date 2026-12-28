@@ -10,6 +10,7 @@ namespace MegabonkTogether.Patches.ConstantAttacks
     internal static class LaserBeamAttackPatches
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
+        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         /// <summary>
         /// Queue net player position used for the attack spawn position
@@ -82,6 +83,23 @@ namespace MegabonkTogether.Patches.ConstantAttacks
             var ownerPlayer = playerManagerService.GetPlayer(ownerId.Value);
             var localPlayer = playerManagerService.GetLocalPlayer();
             return ownerPlayer.ConnectionId == localPlayer.ConnectionId;
+        }
+
+        /// <summary>
+        /// The laser puts a debuff that deals its damage later
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(LaserBeamAttack.StartLaser))]
+        public static void StartLaser_Prefix(LaserBeamAttack __instance, out uint? __state)
+        {
+            __state = synchronizationService.HasNetplaySessionStarted() ? trackerService.SetAttackerFromWeapon(__instance.weaponBase) : null;
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(LaserBeamAttack.StartLaser))]
+        public static void StartLaser_Finalizer(uint? __state)
+        {
+            trackerService.RestoreAttacker(__state);
         }
     }
 }
