@@ -10,6 +10,7 @@ namespace MegabonkTogether.Patches.Passives
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
+        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         /// <summary>
         /// Skip Bullseye for net players
@@ -31,5 +32,19 @@ namespace MegabonkTogether.Patches.Passives
             return true;
         }
 
+        /// <summary>
+        /// Explode only on the hits of the passive's owner
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(PassiveAbilityBullseye.OnEnemyDamaged))]
+        public static bool OnEnemyDamaged_Prefix(PassiveAbilityBullseye __instance)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return true;
+            }
+
+            return trackerService.IsHitBy(playerManagerService.GetPassiveOwnerId(__instance));
+        }
     }
 }

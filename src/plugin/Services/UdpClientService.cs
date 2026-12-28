@@ -631,6 +631,9 @@ namespace MegabonkTogether.Services
                     case EnemyDamaged enemyDamaged:
                         EventManager.OnEnemyDamaged(enemyDamaged);
                         break;
+                    case KillingHit killingHit:
+                        EventManager.OnKillingHit(killingHit);
+                        break;
                     case SpawnedEnemySpecialAttack spawnedEnemySpecialAttack:
                         EventManager.OnSpawnedEnemySpecialAttack(spawnedEnemySpecialAttack);
                         break;
@@ -868,7 +871,7 @@ namespace MegabonkTogether.Services
                         break;
                     case EnemyDied enemyDied:
                         EventManager.OnEnemyDied(enemyDied);
-                        SendToAllClientsExcept(netPeerId, enemyDied.DiedByOwnerId, enemyDied);
+                        SendToAllClients(enemyDied, DeliveryMethod.ReliableOrdered);
                         break;
                     case PickupApplied pickupApplied:
                         EventManager.OnPickupApplied(pickupApplied);
@@ -903,6 +906,9 @@ namespace MegabonkTogether.Services
                     case EnemyDamaged enemyDamaged:
                         EventManager.OnEnemyDamaged(enemyDamaged);
                         SendToAllClientsExcept(netPeerId, enemyDamaged.AttackerId, enemyDamaged);
+                        break;
+                    case EnemyDebuffed enemyDebuffed:
+                        EventManager.OnEnemyDebuffed(enemyDebuffed);
                         break;
                     //case SpawnedEnemySpecialAttack spawnedEnemySpecialAttack:
                     //    EventManager.OnSpawnedEnemySpecialAttack(spawnedEnemySpecialAttack);

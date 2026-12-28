@@ -1,4 +1,6 @@
-﻿using Assets.Scripts.Inventory__Items__Pickups.Pickups;
+﻿using Assets.Scripts.Actors.Enemies;
+using Assets.Scripts.Inventory__Items__Pickups.Items;
+using Assets.Scripts.Inventory__Items__Pickups.Pickups;
 using HarmonyLib;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +15,7 @@ namespace MegabonkTogether.Patches
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
         private static readonly IPickupManagerService pickupManagerService = Plugin.Services.GetService<IPickupManagerService>();
+        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         /// <summary>
         /// Spawn pickups only on the server unless explicitly allowed
@@ -112,6 +115,42 @@ namespace MegabonkTogether.Patches
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// For echo Shard
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(PickupManager.OnEnemyDied))]
+        public static void OnEnemyDied_Prefix(Enemy enemy, out ItemInventory __state)
+        {
+            __state = null;
+
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return;
+            }
+
+            var killerId = trackerService.GetKillerId(enemy);
+            var killer = killerId.HasValue ? playerManagerService.GetNetPlayerByNetplayId(killerId.Value) : null;
+            if (killer?.Inventory?.itemInventory == null)
+            {
+                return;
+            }
+
+            var inventory = GameManager.Instance.player.inventory;
+            __state = inventory.itemInventory;
+            inventory.itemInventory = killer.Inventory.itemInventory;
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(PickupManager.OnEnemyDied))]
+        public static void OnEnemyDied_Finalizer(ItemInventory __state)
+        {
+            if (__state != null)
+            {
+                GameManager.Instance.player.inventory.itemInventory = __state;
+            }
         }
     }
 }

@@ -5,7 +5,6 @@ using Assets.Scripts.Inventory__Items__Pickups.Weapons.Projectiles;
 using HarmonyLib;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
-using MonoMod.Utils;
 using UnityEngine;
 
 namespace MegabonkTogether.Patches
@@ -14,7 +13,24 @@ namespace MegabonkTogether.Patches
     internal static class WeaponUtilityPatches
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Host.Services.GetService<ISynchronizationService>();
-        private static readonly IPlayerManagerService playerManagerService = Plugin.Host.Services.GetService<IPlayerManagerService>();
+        private static readonly ITrackerService trackerService = Plugin.Host.Services.GetService<ITrackerService>();
+
+        /// <summary>
+        /// The bounces belong to the player of the first strike
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(WeaponUtility.LightningStrike))]
+        public static void LightningStrike_Prefix(Enemy enemy, DamageContainer dc, out uint? __state)
+        {
+            __state = synchronizationService.HasNetplaySessionStarted() ? trackerService.SetAttackerFromDamage(enemy, dc) : null;
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(WeaponUtility.LightningStrike))]
+        public static void LightningStrike_Finalizer(uint? __state)
+        {
+            trackerService.RestoreAttacker(__state);
+        }
 
         /// <summary>
         /// Synchronize lightning strike weapon
@@ -37,7 +53,7 @@ namespace MegabonkTogether.Patches
         }
 
         /// <summary>
-        /// Assign ownerId to DamageContainer (used to track who dealt the damage and prevent Money flying to the wrong player)
+        /// Remember which player the damage comes from
         /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(nameof(WeaponUtility.GetDamageContainer), [typeof(WeaponBase), typeof(ProjectileBase), typeof(Enemy), typeof(Vector3), typeof(float)])]
@@ -47,26 +63,8 @@ namespace MegabonkTogether.Patches
             {
                 return;
             }
-            var dynDamageContainer = DynamicData.For(__result);
-            var hasOwnerId = dynDamageContainer.Get<uint?>("ownerId"); //TODO: track DamageContainer so we dont have to do this check
-            if (hasOwnerId.HasValue)
-            {
-                return;
-            }
 
-            var owner = playerManagerService.GetNetPlayerByWeapon(weaponBase);
-            if (owner != null)
-            {
-                dynDamageContainer.Set("ownerId", owner.ConnectionId);
-            }
-            else
-            {
-                if (GameManager.Instance.player.inventory.weaponInventory.weapons.ContainsValue(weaponBase))
-                {
-                    var localPlayer = playerManagerService.GetLocalPlayer();
-                    dynDamageContainer.Set("ownerId", localPlayer.ConnectionId);
-                }
-            }
+            trackerService.RegisterWeaponDamage(weaponBase, __result);
         }
     }
 }

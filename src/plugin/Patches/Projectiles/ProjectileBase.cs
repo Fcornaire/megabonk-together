@@ -17,7 +17,6 @@ namespace MegabonkTogether.Patches.Projectiles
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
         private static readonly IProjectileManagerService projectileManagerService = Plugin.Services.GetService<IProjectileManagerService>();
-        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         /// <summary>
         /// Make sure to spawn projectiles at the net player's position
@@ -54,45 +53,18 @@ namespace MegabonkTogether.Patches.Projectiles
 
 
         /// <summary>
-        /// Ignore HitEnemy for projectiles on clients (Simulated by server). Also track which player is hitting the enemy for stats tracking (money flying, item procs, kills)
+        /// Ignore HitEnemy for projectiles on clients (Simulated by server)
         /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(nameof(ProjectileBase.HitEnemy))]
-        public static bool HitEnemy_Prefix(ProjectileBase __instance)
+        public static bool HitEnemy_Prefix()
         {
             if (!synchronizationService.HasNetplaySessionStarted())
             {
                 return true;
             }
 
-            var isServer = synchronizationService.IsServerMode() ?? false;
-
-            if (isServer)
-            {
-                var owner = playerManagerService.GetNetPlayerByWeapon(__instance.weaponBase);
-                if (owner != null)
-                {
-                    trackerService.SetCurrentPlayerId(owner.ConnectionId);
-                }
-            }
-
-            return isServer;
-        }
-
-
-        /// <summary>
-        /// Remove the tracking
-        /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(nameof(ProjectileBase.HitEnemy))]
-        public static void HitEnemy_Postfix(ProjectileBase __instance)
-        {
-            if (!synchronizationService.HasNetplaySessionStarted())
-            {
-                return;
-            }
-
-            trackerService.UnsetCurrentPlayerId();
+            return synchronizationService.IsServerMode() ?? false;
         }
 
 

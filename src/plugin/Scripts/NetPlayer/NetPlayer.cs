@@ -47,6 +47,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
 
         private IPlayerManagerService playerManagerService;
         private ISynchronizationService synchronizationService;
+        private ITrackerService trackerService;
         private bool hasInitializedConstantAttacks = false;
 
         private GameObject minimapIcon;
@@ -61,6 +62,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
             interpolator = gameObject.AddComponent<PlayerInterpolator>();
             playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
             synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
+            trackerService = Plugin.Services.GetService<ITrackerService>();
         }
 
         protected void Update()
@@ -131,6 +133,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
                 return;
             }
 
+            var previousAttacker = trackerService.SetAttacker(connectionId);
             try
             {
                 playerManagerService.AddGetNetplayerPositionRequest(connectionId);
@@ -140,6 +143,10 @@ namespace MegabonkTogether.Scripts.NetPlayer
             catch (System.Exception ex)
             {
                 Plugin.Log.LogError($"Error in Inventory.PhysicsTick: {ex}");
+            }
+            finally
+            {
+                trackerService.RestoreAttacker(previousAttacker);
             }
         }
 

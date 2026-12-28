@@ -1,5 +1,6 @@
 ﻿using Assets.Scripts.Actors;
 using Assets.Scripts.Actors.Enemies;
+using Assets.Scripts.Game.Combat.EnemyDebuffs;
 using Assets.Scripts.Inventory__Items__Pickups.Items;
 using HarmonyLib;
 using MegabonkTogether.Helpers;
@@ -23,6 +24,21 @@ namespace MegabonkTogether.Patches.Enemies
         public static readonly HashSet<string> AllowedDamageSource = new(Enum.GetNames(typeof(EItem)));
 
         public static readonly DistanceThrottler EnemiesDistanceThrottler = new();
+
+        /// <summary>
+        /// Enemies are pooled
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(Enemy.InitEnemy))]
+        public static void InitEnemy_Prefix(Enemy __instance)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return;
+            }
+
+            trackerService.ForgetEnemy(__instance);
+        }
 
         /// <summary>
         /// Randomly target a player (Not necessarly the local player)
@@ -93,21 +109,18 @@ namespace MegabonkTogether.Patches.Enemies
         }
 
         /// <summary>
-        /// Manually register a local kill to properly track item procs, money flying and stats
+        /// Remember the killer (stats, money and items)
         /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(nameof(Enemy.EnemyDied), typeof(DamageContainer))]
         public static void EnemyDied_Prefix(Enemy __instance)
         {
-            if (!synchronizationService.HasNetplaySessionStarted())
+            if (!synchronizationService.HasNetplaySessionStarted() || __instance.deathFunctionCalled)
             {
                 return;
             }
 
-            var currentTracker = trackerService.GetCurrentPlayerId();
-            if (currentTracker.HasValue && currentTracker.Value != playerManagerService.GetLocalPlayer().ConnectionId) { return; }
-
-            trackerService.RegisterTrack();
+            trackerService.RegisterKill(__instance);
         }
 
         /// <summary>
@@ -128,45 +141,66 @@ namespace MegabonkTogether.Patches.Enemies
                 return;
             }
 
-            synchronizationService.OnEnemyDied(__instance, dc, trackerService.GetCurrentPlayerId());
+            synchronizationService.OnEnemyDied(__instance, dc, trackerService.CurrentAttackerId);
         }
 
         /// <summary>
-        /// Manually register a local kill to properly track item procs, money flying and stats
+        /// Set the player behind the hit while it is applied
         /// </summary>
         [HarmonyPrefix]
-        [HarmonyPatch(nameof(Enemy.EnemyDied), [])]
-        public static void EnemyDiedWithoutDc_Prefix(Enemy __instance)
+        [HarmonyPatch(nameof(Enemy.DamageFromPlayerWeapon))]
+        public static void DamageFromPlayerWeapon_Prefix(Enemy __instance, DamageContainer dc, out uint? __state)
         {
-            if (!synchronizationService.HasNetplaySessionStarted())
-            {
-                return;
-            }
+            __state = SetAttacker(__instance, dc);
+        }
 
-            var currentTracker = trackerService.GetCurrentPlayerId();
-            if (currentTracker.HasValue && currentTracker.Value != playerManagerService.GetLocalPlayer().ConnectionId) { return; }
-
-            trackerService.RegisterTrack();
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(Enemy.DamageFromPlayerWeapon))]
+        public static void DamageFromPlayerWeapon_Finalizer(uint? __state)
+        {
+            trackerService.RestoreAttacker(__state);
         }
 
         /// <summary>
-        /// Same as above 
+        /// Same as above for items and debuffs
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(Enemy.DamageFromPlayerOther))]
+        public static void DamageFromPlayerOther_Prefix(Enemy __instance, DamageContainer dc, out uint? __state)
+        {
+            __state = SetAttacker(__instance, dc);
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(Enemy.DamageFromPlayerOther))]
+        public static void DamageFromPlayerOther_Finalizer(uint? __state)
+        {
+            trackerService.RestoreAttacker(__state);
+        }
+
+        private static uint? SetAttacker(Enemy enemy, DamageContainer dc)
+        {
+            return synchronizationService.HasNetplaySessionStarted() ? trackerService.SetAttackerFromDamage(enemy, dc) : null;
+        }
+
+        /// <summary>
+        /// Remember who applied the debuff
         /// </summary>
         [HarmonyPostfix]
-        [HarmonyPatch(nameof(Enemy.EnemyDied), new System.Type[0])]
-        public static void EnemyDiedWithoutDc_Postfix(Enemy __instance)
+        [HarmonyPatch(nameof(Enemy.AddDebuff))]
+        public static void AddDebuff_Postfix(Enemy __instance, EDebuff eDebuff, DamageContainer dc, float duration, int stacks)
         {
             if (!synchronizationService.HasNetplaySessionStarted())
             {
                 return;
             }
 
-            if (!Plugin.CAN_SEND_MESSAGES)
-            {
-                return;
-            }
+            trackerService.RegisterDebuff(__instance, eDebuff, dc);
 
-            synchronizationService.OnEnemyDied(__instance, ownerId: trackerService.GetCurrentPlayerId());
+            if (Plugin.CAN_SEND_DEBUFFS)
+            {
+                synchronizationService.OnEnemyDebuffed(__instance, eDebuff, duration, stacks);
+            }
         }
 
         /// <summary>
@@ -209,6 +243,11 @@ namespace MegabonkTogether.Patches.Enemies
             }
 
             var isServer = synchronizationService.IsServerMode() ?? false;
+            if (!isServer && (!trackerService.IsLocalHit() || trackerService.IsReplayedDamage(damageContainer)))
+            {
+                return;
+            }
+
             if (isServer || AllowedDamageSource.Contains(damageContainer.damageSource))
             {
                 synchronizationService.OnEnemyDamaged(__instance, damageContainer);

@@ -10,6 +10,7 @@ namespace MegabonkTogether.Patches
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
+        private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         /// <summary>
         /// Synchronize player death event
@@ -46,6 +47,21 @@ namespace MegabonkTogether.Patches
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Lifesteal only for the local player and their own hits
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(PlayerHealth.OnEnemyDamaged))]
+        public static bool OnEnemyDamaged_Prefix(PlayerHealth __instance)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return true;
+            }
+
+            return trackerService.IsLocalHit() && !playerManagerService.IsRemotePlayerHealth(__instance);
         }
     }
 }
