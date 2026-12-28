@@ -90,7 +90,6 @@ namespace MegabonkTogether
 
         private readonly ConcurrentDictionary<string, GameObject> prefabs = new();
 
-        private Il2CppSystem.Action originalDiedAction = null;
         private Il2CppSystem.Action<WeaponBase> originalWeaponAddedAction = null;
         private Il2CppSystem.Action<EStat> originalStatUpdateAction = null;
 
@@ -267,19 +266,7 @@ namespace MegabonkTogether
 
         }
 
-        public void PreventDeath()
-        {
-            if (originalDiedAction != null)
-            {
-                Log.LogWarning("Death already prevented");
-                return;
-            }
-
-            originalDiedAction = PlayerHealth.A_Died;
-            PlayerHealth.A_Died = new Action(OnPlayerDied);
-        }
-
-        private void OnPlayerDied()
+        public void SpectateRandomPlayer()
         {
             if (CameraSwitcher == null || CameraSwitcher.IsFollowingTarget)
             {
@@ -295,24 +282,11 @@ namespace MegabonkTogether
             }
         }
 
-        public void RestoreDeath(bool invokeDeathEvent)
+        public void ShowGameOver()
         {
-            if (originalDiedAction == null)
-            {
-                Log.LogWarning("Death not prevented");
-                return;
-            }
-
             CameraSwitcher.ResetToLocalPlayer();
-
-            PlayerHealth.A_Died = originalDiedAction;
-            originalDiedAction = null;
-
-            if (invokeDeathEvent)
-            {
-                GameManager.Instance.player.playerRenderer.gameObject.SetActive(true);
-                PlayerHealth.A_Died.Invoke();
-            }
+            GameManager.Instance.player.playerRenderer.gameObject.SetActive(true);
+            PlayerHealth.A_Died.Invoke();
         }
 
         public AchievementPopup GetAchievementPopup()

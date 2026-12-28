@@ -56,6 +56,7 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 🧪 **Fixed debuffs from items doing nothing when applied by a player who is not the host**: Poison, burn,...
 - ✨ **Fixed on-hit items missing some hits, and Echo Shard not working**
 - 💥 **Fixed the host item damage being applied multiple times**
+- ☠️ **Fixed the game sometimes continuing after everybody died**
 
 ### v5.1.1
 

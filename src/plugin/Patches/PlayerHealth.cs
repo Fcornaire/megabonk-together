@@ -13,6 +13,26 @@ namespace MegabonkTogether.Patches
         private static readonly ITrackerService trackerService = Plugin.Services.GetService<ITrackerService>();
 
         /// <summary>
+        /// Spectate instead of ending the run until everybody is dead
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(PlayerHealth.PlayerDied))]
+        public static bool PlayerDied_Prefix(PlayerHealth __instance)
+        {
+            if (!synchronizationService.IsDeathPrevented())
+            {
+                return true;
+            }
+
+            __instance.hp = 0;
+            __instance.shield = 0;
+            __instance.overheal = 0;
+            Plugin.Instance.SpectateRandomPlayer();
+
+            return false;
+        }
+
+        /// <summary>
         /// Synchronize player death event
         /// </summary>
         /// <param name="__instance"></param>
