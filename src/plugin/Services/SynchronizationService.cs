@@ -128,7 +128,6 @@ namespace MegabonkTogether.Services
         public bool OnStoppingChargingLamp(uint value);
         public void OnTimerStarted();
         public void OnHatChanged(EHat eHat);
-        public void OnSkinSelected(SkinData skin);
         public void OnRespawn(uint ownerId, Vector3 position);
         public bool IsSharedExperienceEnabled();
         public void PlayerXpAddXp(int xp, int amount, float leftOverXp);
@@ -750,7 +749,7 @@ namespace MegabonkTogether.Services
                         CoroutineRunner.Instance.Stop(pendingEnemySpawnRoutine);
                         pendingEnemySpawnRoutine = CoroutineRunner.Instance.Run(PendingEnemySpawnRoutine());
 
-                        EnemyManager.Instance.summonerController?.timeline?.events?.Clear(); //Remove all timelines events from client, will be handled by server
+                        SkipTimelineEvents();
                     }
                     break;
                 case GameEvent.PortalOpened:
@@ -1521,8 +1520,12 @@ namespace MegabonkTogether.Services
         {
             ECharacter character = CharacterMenu.selectedCharacter;
 
+            var preferences = SaveManager.Instance.config.preferences;
+
             var localPlayer = playerManagerService.GetLocalPlayer();
             localPlayer.Character = (uint)character;
+            localPlayer.Skin = DataManager.Instance.GetSkin(character, preferences.characterSkins[character]).name;
+            localPlayer.Hat = (int)preferences.GetCharacterHat(character);
             playerManagerService.UpdatePlayer(localPlayer);
 
             var isHost = IsServerMode() ?? false;
@@ -1531,6 +1534,7 @@ namespace MegabonkTogether.Services
             {
                 ConnectionId = localPlayer.ConnectionId,
                 Skin = localPlayer.Skin,
+                Hat = localPlayer.Hat,
                 Character = (uint)character
             };
 
@@ -1562,6 +1566,7 @@ namespace MegabonkTogether.Services
 
             player.Character = character.Character;
             player.Skin = character.Skin;
+            player.Hat = character.Hat;
             playerManagerService.UpdatePlayer(player);
         }
 
@@ -3760,6 +3765,16 @@ namespace MegabonkTogether.Services
             }
         }
 
+        private void SkipTimelineEvents()
+        {
+            var summonerController = EnemyManager.Instance.summonerController;
+            var events = summonerController?.timeline?.events;
+            if (events != null)
+            {
+                summonerController.currentTimelineEvent = events.Count - 1;
+            }
+        }
+
         public void OnSwarmEvent(TimelineEvent currentEvent)
         {
             IGameNetworkMessage message = new StartedSwarmEvent
@@ -4534,16 +4549,6 @@ namespace MegabonkTogether.Services
             Plugin.CAN_SEND_MESSAGES = false;
             netPlayer.SetHat(hatData);
             Plugin.CAN_SEND_MESSAGES = true;
-        }
-
-        public void OnSkinSelected(SkinData skinData)
-        {
-            var localPlayer = playerManagerService.GetLocalPlayer();
-
-            if (localPlayer == null) return;
-
-            localPlayer.Skin = skinData.name;
-            playerManagerService.UpdatePlayer(localPlayer);
         }
 
         public void OnRespawn(uint ownerId, Vector3 position)

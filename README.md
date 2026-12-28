@@ -64,6 +64,9 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - ⏳ **Fixed "Waiting for other players" staying on screen**
 - 🚪 **Fixed the next game never starting after leaving during "Waiting for other players"**
 - 👹 **Fixed the final boss missing or appearing twice when a player was slow to load**
+- 🐷 **Fixed mini bosses and swarms sometimes never coming**
+- 🎩 **Fixed Skins and hats not being properly synchronized**
+- ⬛ **Fixed the game sometimes freezing (black screen) when loading a map**
 
 ### v5.1.1
 

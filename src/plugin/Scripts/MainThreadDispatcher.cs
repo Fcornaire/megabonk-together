@@ -1,4 +1,5 @@
-﻿using System;
+﻿using MegabonkTogether.Helpers;
+using System;
 using System.Collections.Concurrent;
 using UnityEngine;
 
@@ -10,6 +11,8 @@ namespace MegabonkTogether.Scripts
 
         public void Update()
         {
+            LoadingFreezeGuard.AllowCollection();
+
             while (_executionQueue.TryDequeue(out var action))
             {
                 try

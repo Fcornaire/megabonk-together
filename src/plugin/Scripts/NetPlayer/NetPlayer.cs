@@ -1,4 +1,5 @@
-﻿using Assets.Scripts.Camera;
+﻿using Assets.Scripts._Data.Hats;
+using Assets.Scripts.Camera;
 using Assets.Scripts.Game.Combat.ConstantAttacks;
 using Assets.Scripts.Inventory__Items__Pickups.Items;
 using Assets.Scripts.Inventory__Items__Pickups.Stats;
@@ -28,6 +29,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
     {
         public GameObject Model { get; set; }
         private PlayerRenderer playerRenderer => Model.GetComponent<PlayerRenderer>();
+        private SkinnedMeshRenderer modelRenderer => Model.GetComponentInChildren<SkinnedMeshRenderer>();
         private Animator Animator => Model.GetComponent<Animator>();
         private PlayerInventory inventory { get; set; }
 
@@ -164,9 +166,9 @@ namespace MegabonkTogether.Scripts.NetPlayer
         }
 
 
-        public void Initialize(ECharacter eCharacter, uint connectionId, string skin)
+        public void Initialize(ECharacter eCharacter, uint connectionId, string skin, EHat hat)
         {
-            Plugin.Log.LogInfo($"Initializing NetPlayer for character {eCharacter} with ConnectionId {connectionId} and skin {skin}");
+            Plugin.Log.LogInfo($"Initializing NetPlayer for character {eCharacter} with ConnectionId {connectionId}, skin {skin} and hat {hat}");
             this.connectionId = connectionId;
 
             var characterData = DataManager.Instance.GetCharacterData(eCharacter);
@@ -205,12 +207,11 @@ namespace MegabonkTogether.Scripts.NetPlayer
                 if (currentSkin != null)
                 {
                     playerRenderer.SetSkin(currentSkin);
-                    var smr = Model.GetComponentInChildren<SkinnedMeshRenderer>();
-                    Il2CppFindHelper.RuntimeSetSharedMaterials(smr, playerRenderer.activeMaterials);
+                    Il2CppFindHelper.RuntimeSetSharedMaterials(modelRenderer, playerRenderer.activeMaterials);
                 }
             }
 
-            playerRenderer.rendererObject.SetActive(false);
+            SetHat(DataManager.Instance.GetHat(hat));
 
             Rigidbody = this.gameObject.AddComponent<Rigidbody>();
 
@@ -590,24 +591,25 @@ namespace MegabonkTogether.Scripts.NetPlayer
 
         public void SetHat(HatData hatData)
         {
-            var head = Il2CppFindHelper.RuntimeGetComponentsInChildren<Transform>(Model, true).FirstOrDefault(t => t.name.Contains("Head") && t.name.Contains("end"));
-            if (head == null)
-            {
-                head = Il2CppFindHelper.RuntimeGetComponentsInChildren<Transform>(Model, true).FirstOrDefault(t => t.name.Contains("Hat"));
-            }
+            var hiddenModel = playerRenderer.rendererObject;
+            hiddenModel.SetActive(true);
+            playerRenderer.SetHat(hatData);
+            hiddenModel.SetActive(false);
+
+            modelRenderer.sharedMesh = playerRenderer.renderer.sharedMesh;
+
+            var hat = playerRenderer.hatTransform;
+            var headName = hat.parent?.name;
+            var head = Il2CppFindHelper.RuntimeGetComponentsInChildren<Transform>(Model, true)
+                .FirstOrDefault(t => t.name == headName && !t.IsChildOf(hiddenModel.transform));
 
             if (head == null)
             {
-                Plugin.Log.LogWarning("Need to check all character to find their head bone but zzzzzzz");
+                Plugin.Log.LogWarning($"No bone {headName} found to put the hat on {Model.name}");
                 return;
             }
 
-            playerRenderer.rendererObject.SetActive(true);
-            playerRenderer.SetHat(hatData);
-
-            playerRenderer.hatTransform.SetParent(head);
-            playerRenderer.hatTransform.position = head.position;
-            playerRenderer.rendererObject.SetActive(false);
+            hat.SetParent(head, false);
         }
 
         public Material[] GetActiveMaterials()

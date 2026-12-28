@@ -859,6 +859,7 @@ namespace MegabonkTogether.Services
 
                         toUpdate.Character = selectedCharacter.Character;
                         toUpdate.Skin = selectedCharacter.Skin;
+                        toUpdate.Hat = selectedCharacter.Hat;
                         playerManagerService.UpdatePlayer(toUpdate);
 
                         SendToAllClientsExcept(netPeerId, selectedCharacter.ConnectionId, selectedCharacter);
