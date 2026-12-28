@@ -69,6 +69,11 @@ namespace MegabonkTogether.Scripts
         private void OnPortalOpened()
         {
             isGameStarted = false;
+
+            if (isHost)
+            {
+                PhysicsRate.UseHostRate();
+            }
         }
 
         private void OnGameStarted()
@@ -145,6 +150,11 @@ namespace MegabonkTogether.Scripts
 
         public void FixedUpdate()
         {
+            if (isHost && isGameStarted)
+            {
+                PhysicsRate.FollowEnemyCount(EnemyManager.Instance?.numEnemies ?? 0);
+            }
+
             BouldersHelper.Follow();
         }
 
@@ -208,6 +218,7 @@ namespace MegabonkTogether.Scripts
             isConnectedToMatchMaker = null;
             Plugin.Instance.Mode = new();
             isHost = false;
+            isGameStarted = false;
 
             try
             {

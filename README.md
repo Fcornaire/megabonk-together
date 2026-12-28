@@ -61,6 +61,9 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 🪨 **Fixed some objects (like boulders, pillars) not being at the same place for everybody**
 - 🏠 **Fixed players sometimes starting inside a building on the desert**
 - 🌪️ **Fixed desert tornadoes not being at the same place for everybody**
+- ⏳ **Fixed "Waiting for other players" staying on screen**
+- 🚪 **Fixed the next game never starting after leaving during "Waiting for other players"**
+- 👹 **Fixed the final boss missing or appearing twice when a player was slow to load**
 
 ### v5.1.1
 

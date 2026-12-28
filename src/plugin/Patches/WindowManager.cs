@@ -59,6 +59,7 @@ namespace MegabonkTogether.Patches
                 if (SpawnPlayerPortalPatches.WaitForLobbyCoroutine != null)
                 {
                     CoroutineRunner.Instance.Stop(SpawnPlayerPortalPatches.WaitForLobbyCoroutine);
+                    SpawnPlayerPortalPatches.WaitForLobbyCoroutine = null;
                 }
 
                 if (!ModConfig.CheckForUpdates.Value || hasShownUpdateModal) return;

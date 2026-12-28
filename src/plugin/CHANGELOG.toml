@@ -24,7 +24,10 @@ changes = [
     "Fixed enemies sometimes walking away from the players from eveybody",
     "Fixed some objects (like boulders, pillars) not being at the same place for everybody",
     "Fixed players sometimes starting inside a building on the desert",
-    "Fixed desert tornadoes not being at the same place for everybody"
+    "Fixed desert tornadoes not being at the same place for everybody",
+    "Fixed the waiting for other players text staying on screen",
+    "Fixed the next game never starting after leaving while waiting for other players",
+    "Fixed the final boss missing or appearing twice when a player was slow to load"
 ]
 
 [version."5.1.1"]

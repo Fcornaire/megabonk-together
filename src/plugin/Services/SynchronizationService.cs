@@ -750,7 +750,7 @@ namespace MegabonkTogether.Services
                         CoroutineRunner.Instance.Stop(pendingEnemySpawnRoutine);
                         pendingEnemySpawnRoutine = CoroutineRunner.Instance.Run(PendingEnemySpawnRoutine());
 
-                        EnemyManager.Instance.summonerController.timeline.events.Clear(); //Remove all timelines events from client, will be handled by server
+                        EnemyManager.Instance.summonerController?.timeline?.events?.Clear(); //Remove all timelines events from client, will be handled by server
                     }
                     break;
                 case GameEvent.PortalOpened:
@@ -936,7 +936,7 @@ namespace MegabonkTogether.Services
 
         private void OnReceivedSpawnedEnemy(SpawnedEnemy spawnedEnemy)
         {
-            if (!HasNetplaySessionStarted())
+            if (currentState != State.Ready && currentState != State.Started)
             {
                 return;
             }
