@@ -23,6 +23,7 @@ namespace MegabonkTogether.Common.Models
         //public uint Xp = 0;
         public uint Shield = 0;
         public uint MaxShield = 0;
+        public int Hat = 0;
 
     }
 }

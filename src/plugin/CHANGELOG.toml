@@ -27,7 +27,10 @@ changes = [
     "Fixed desert tornadoes not being at the same place for everybody",
     "Fixed the waiting for other players text staying on screen",
     "Fixed the next game never starting after leaving while waiting for other players",
-    "Fixed the final boss missing or appearing twice when a player was slow to load"
+    "Fixed the final boss missing or appearing twice when a player was slow to load",
+    "Fixed mini bosses and swarms sometimes never coming",
+    "Fixed Players hat and skin not being properly synchronized",
+    "Fixed the game sometimes freezing (black screen) when loading a map"
 ]
 
 [version."5.1.1"]

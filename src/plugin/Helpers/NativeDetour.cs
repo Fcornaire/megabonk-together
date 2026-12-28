@@ -2,6 +2,7 @@ using BepInEx.Unity.IL2CPP.Hook;
 using Il2CppInterop.Common;
 using System;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace MegabonkTogether.Helpers
 {
@@ -18,6 +19,20 @@ namespace MegabonkTogether.Helpers
 
         public void Install(MethodBase method)
         {
+            Install($"{method?.DeclaringType?.Name}.{method?.Name}", () =>
+            {
+                var field = Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
+                return *(IntPtr*)(IntPtr)field.GetValue(null);
+            });
+        }
+
+        public void Install(string exportName)
+        {
+            Install(exportName, () => NativeLibrary.GetExport(NativeLibrary.Load("GameAssembly"), exportName));
+        }
+
+        private void Install(string name, Func<IntPtr> findAddress)
+        {
             if (detour != null)
             {
                 return;
@@ -25,13 +40,11 @@ namespace MegabonkTogether.Helpers
 
             try
             {
-                var field = Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
-                var address = *(IntPtr*)(IntPtr)field.GetValue(null);
-                detour = INativeDetour.CreateAndApply(address, hook, out original);
+                detour = INativeDetour.CreateAndApply(findAddress(), hook, out original);
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogError($"Failed to install the detour on {method?.DeclaringType?.Name}.{method?.Name}: {ex}");
+                Plugin.Log.LogError($"Failed to install the detour on {name}: {ex}");
             }
         }
     }

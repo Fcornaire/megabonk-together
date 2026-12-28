@@ -1,4 +1,5 @@
-﻿using Assets.Scripts.Inventory__Items__Pickups;
+﻿using Assets.Scripts._Data.Hats;
+using Assets.Scripts.Inventory__Items__Pickups;
 using Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive;
 using Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementations;
 using Assets.Scripts.Inventory__Items__Pickups.Items;
@@ -297,7 +298,7 @@ namespace MegabonkTogether.Services
                 var go = new GameObject($"NetPlayer-{other.ConnectionId}");
                 var player = go.AddComponent<NetPlayer>();
                 spawnedPlayers.TryAdd(other.ConnectionId, player);
-                player.Initialize((ECharacter)other.Character, other.ConnectionId, other.Skin);
+                player.Initialize((ECharacter)other.Character, other.ConnectionId, other.Skin, (EHat)other.Hat);
             }
         }
 

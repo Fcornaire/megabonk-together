@@ -8,5 +8,6 @@ namespace MegabonkTogether.Common.Messages
         public uint ConnectionId { get; set; }
         public uint Character { get; set; }
         public string Skin { get; set; } = "";
+        public int Hat { get; set; }
     }
 }

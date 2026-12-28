@@ -201,6 +201,8 @@ namespace MegabonkTogether
                 Log.LogError($"Harmony patching failed: {ex}");
             }
 
+            LoadingFreezeGuard.Install();
+
             var go = new GameObject("MainThreadDispatcher");
             GameObject.DontDestroyOnLoad(go);
             go.AddComponent<MainThreadDispatcher>();
