@@ -1,5 +1,6 @@
 ﻿using Assets.Scripts.Managers;
 using HarmonyLib;
+using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using static MapGenerationController;
@@ -92,7 +93,7 @@ namespace MegabonkTogether.Patches.MapGeneration
         }
 
         /// <summary>
-        /// Store world size for later use
+        /// Store world size and the player start for later use
         /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(nameof(_GenerateMap_d__39.MoveNext))]
@@ -115,6 +116,12 @@ namespace MegabonkTogether.Patches.MapGeneration
                 }
 
                 Plugin.Instance.OriginalWorldSize = __instance._worldSize_5__5;
+            }
+
+            var isServer = synchronizationService.IsServerMode() ?? false;
+            if (!isServer && MapController.runConfig.mapData.mapType == Assets.Scripts._Data.MapsAndStages.EMapType.ProceduralMesh)
+            {
+                PlayerSpawnArea.Register(__instance._worldCenter_5__6, __instance._worldSize_5__5, __instance._spawnPosition_5__7);
             }
         }
     }
