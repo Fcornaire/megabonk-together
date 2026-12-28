@@ -57,6 +57,7 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - ✨ **Fixed on-hit items missing some hits, and Echo Shard not working**
 - 💥 **Fixed the host item damage being applied multiple times**
 - ☠️ **Fixed the game sometimes continuing after everybody died**
+- 🚶 **Fixed enemies sometimes walking away from everybody**
 
 ### v5.1.1
 

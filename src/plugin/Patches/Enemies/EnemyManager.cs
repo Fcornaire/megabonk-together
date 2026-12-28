@@ -11,6 +11,7 @@ namespace MegabonkTogether.Patches.Enemies
     internal class EnemyManagerPatches
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
+        private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
         private static readonly IEnemyManagerService enemyManagerService = Plugin.Services.GetService<IEnemyManagerService>();
         private static readonly IGameBalanceService gameBalanceService = Plugin.Services.GetService<IGameBalanceService>();
 
@@ -59,7 +60,19 @@ namespace MegabonkTogether.Patches.Enemies
                 return false;
             }
 
+            if (!synchronizationService.IsLoadingNextLevel())
+            {
+                playerManagerService.SpawnTargetId = playerManagerService.GetRandomPlayerAliveConnectionId();
+            }
+
             return true;
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(EnemyManager.SpawnEnemy), [typeof(EnemyData), typeof(int), typeof(bool), typeof(EEnemyFlag), typeof(bool)])]
+        public static void SpawnEnemy_Finalizer()
+        {
+            playerManagerService.SpawnTargetId = null;
         }
 
         //[HarmonyPrefix]

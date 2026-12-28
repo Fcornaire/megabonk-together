@@ -37,14 +37,12 @@ namespace MegabonkTogether.Services
 
         public NetPlayer GetRandomNetPlayer();
         public void AddProjectileToSpawn(uint connectionId);
-        public void AddGetNetplayerPosition(uint connectionId);
+        public uint? SpawnTargetId { get; set; }
+        public uint? BodyPositionOwnerId { get; set; }
         public void AddGetNetplayerPositionRequest(uint connectionId);
         public bool TryGetProjectileToSpawn(out uint connectionId);
-        public bool TryGetGetNetplayerPosition(out uint connectionId);
-        public uint? PeakNetplayerPosition();
         public uint? PeakNetplayerPositionRequest();
         public bool HasNetplayerPositionRequest { get; }
-        public bool HasNetplayerPosition { get; }
 
         public void UnqueueNetplayerPositionRequest();
         public NetPlayer GetNetPlayerByNetplayId(uint connectionId);
@@ -86,7 +84,6 @@ namespace MegabonkTogether.Services
         private bool hasSelectedCharacter = false;
         private int seed = 0;
         private ConcurrentQueue<uint> projectileToSpawnQueue = new();
-        private ConcurrentQueue<uint> getNetplayerPositionQueue = new();
         private ConcurrentQueue<uint> getNetplayerPositionRequestQueue = new();
         private ConcurrentDictionary<uint, PlayerInventory> playerInventories = new();
         
@@ -245,7 +242,6 @@ namespace MegabonkTogether.Services
             }
 
             CleanQueue(projectileToSpawnQueue, connectionId);
-            CleanQueue(getNetplayerPositionQueue, connectionId);
             CleanQueue(getNetplayerPositionRequestQueue, connectionId);
         }
 
@@ -342,25 +338,8 @@ namespace MegabonkTogether.Services
             return null;
         }
 
-        public void AddGetNetplayerPosition(uint connectionId)
-        {
-            getNetplayerPositionQueue.Enqueue(connectionId);
-        }
-
-        public uint? PeakNetplayerPosition()
-        {
-            if (getNetplayerPositionQueue.TryPeek(out var connectionId))
-            {
-                return connectionId;
-            }
-
-            return null;
-        }
-
-        public bool TryGetGetNetplayerPosition(out uint connectionId)
-        {
-            return getNetplayerPositionQueue.TryDequeue(out connectionId);
-        }
+        public uint? SpawnTargetId { get; set; }
+        public uint? BodyPositionOwnerId { get; set; }
 
         public PlayerUpdate? GetLocalPlayerUpdate()
         {
@@ -471,8 +450,6 @@ namespace MegabonkTogether.Services
 
         public bool HasNetplayerPositionRequest => !getNetplayerPositionRequestQueue.IsEmpty;
 
-        public bool HasNetplayerPosition => !getNetplayerPositionQueue.IsEmpty;
-
         public uint? PeakNetplayerPositionRequest()
         {
             if (getNetplayerPositionRequestQueue.TryPeek(out var connectionId))
@@ -492,7 +469,6 @@ namespace MegabonkTogether.Services
             spawnedPlayers.ToList().ForEach(p => p.Value.gameObject.SetActive(false));
             spawnedPlayers.Clear();
             projectileToSpawnQueue.Clear();
-            getNetplayerPositionQueue.Clear();
             getNetplayerPositionRequestQueue.Clear();
 
         }
@@ -548,7 +524,6 @@ namespace MegabonkTogether.Services
             }
             spawnedPlayers.Clear();
             projectileToSpawnQueue.Clear();
-            getNetplayerPositionQueue.Clear();
             getNetplayerPositionRequestQueue.Clear();
             playerInventories.ToList().ForEach(kv => kv.Value.Cleanup());
             playerInventories.Clear();

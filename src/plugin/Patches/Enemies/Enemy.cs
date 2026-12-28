@@ -9,6 +9,7 @@ using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace MegabonkTogether.Patches.Enemies
@@ -41,7 +42,7 @@ namespace MegabonkTogether.Patches.Enemies
         }
 
         /// <summary>
-        /// Randomly target a player (Not necessarly the local player)
+        /// Target the player chosen for the spawn (Not necessarly the local player)
         /// Also adds TargetSwitcher component to the enemy for target switching
         /// </summary>
         [HarmonyPostfix]
@@ -63,25 +64,16 @@ namespace MegabonkTogether.Patches.Enemies
             var isServer = synchronizationService.IsServerMode();
             if (isServer.HasValue && isServer.Value)
             {
-                if (playerManagerService.TryGetGetNetplayerPosition(out uint id)) //TODO: this could be simplifed but too lazy
+                var spawnTargetId = playerManagerService.SpawnTargetId;
+                var remoteTarget = spawnTargetId.HasValue ? playerManagerService.GetNetPlayerByNetplayId(spawnTargetId.Value) : null;
+                if (remoteTarget != null)
                 {
-                    var host = playerManagerService.GetLocalPlayer();
-                    if (host.ConnectionId == id)
-                    {
-                        EnemyTargets.Set(__instance, host.ConnectionId);
-                    }
-                    else
-                    {
-                        var randomPlayer = playerManagerService.GetNetPlayerByNetplayId(id);
-
-                        __instance.target = randomPlayer.Rigidbody;
-                        EnemyTargets.Set(__instance, randomPlayer.ConnectionId);
-                    }
+                    __instance.target = remoteTarget.Rigidbody;
+                    EnemyTargets.Set(__instance, remoteTarget.ConnectionId);
                 }
                 else
                 {
-                    var host = playerManagerService.GetLocalPlayer();
-                    EnemyTargets.Set(__instance, host.ConnectionId);
+                    EnemyTargets.Set(__instance, playerManagerService.GetLocalPlayer().ConnectionId);
                 }
 
                 var switcher = __instance.GetComponent<TargetSwitcher>() ?? __instance.gameObject.AddComponent<TargetSwitcher>();
@@ -256,7 +248,8 @@ namespace MegabonkTogether.Patches.Enemies
 
         /// <summary>
         /// Prevent clients from updating enemy movement
-        /// </summary> 
+        /// On the server, teleport next to the player the enemy is chasing
+        /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(nameof(Enemy.TeleportToPlayer))]
         public static bool TeleportToPlayer_Prefix(Enemy __instance)
@@ -272,7 +265,20 @@ namespace MegabonkTogether.Patches.Enemies
                 return false;
             }
 
+            var targetId = EnemyTargets.Get(__instance);
+            if (targetId.HasValue && playerManagerService.GetAllPlayersAlive().Any(p => p.ConnectionId == targetId.Value))
+            {
+                playerManagerService.SpawnTargetId = targetId;
+            }
+
             return true;
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(Enemy.TeleportToPlayer))]
+        public static void TeleportToPlayer_Finalizer()
+        {
+            playerManagerService.SpawnTargetId = null;
         }
 
         /// <summary>

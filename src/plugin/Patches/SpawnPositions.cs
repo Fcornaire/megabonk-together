@@ -12,7 +12,7 @@ namespace MegabonkTogether.Patches
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
 
         /// <summary>
-        /// Randomly select a player to get the enemy spawn position
+        /// Get the enemy spawn position around the chosen player random
         /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(nameof(SpawnPositions.GetEnemySpawnPosition))]
@@ -29,18 +29,20 @@ namespace MegabonkTogether.Patches
                 var isServer = synchronizationService.IsServerMode();
                 if (isServer.HasValue && isServer.Value)
                 {
-                    var randomPlayerId = playerManagerService.GetRandomPlayerAliveConnectionId();
-
-                    if (randomPlayerId.HasValue)
-                    {
-                        playerManagerService.AddGetNetplayerPosition(randomPlayerId.Value);
-                    }
+                    playerManagerService.BodyPositionOwnerId = playerManagerService.SpawnTargetId ?? playerManagerService.GetRandomPlayerAliveConnectionId();
                 }
             }
             catch (System.Exception ex)
             {
                 Plugin.Log.LogError($"Error in SpawnPositionsPatch.GetEnemySpawnPosition_Prefix: {ex}");
             }
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(nameof(SpawnPositions.GetEnemySpawnPosition))]
+        public static void GetEnemySpawnPosition_Finalizer()
+        {
+            playerManagerService.BodyPositionOwnerId = null;
         }
     }
 }
