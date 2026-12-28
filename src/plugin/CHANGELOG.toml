@@ -19,7 +19,8 @@ changes = [
     "Fixed debuffs from items (like poison, burn, ...) doing nothing when applied by a player",
     "Fixed on hit items missing some hits",
     "Echo Shard should also be fixed",
-    "Fixed the host item damage being applied multiple times"
+    "Fixed the host item damage being applied multiple times",
+    "Fixed the game sometimes continuing after everybody died"
 ]
 
 [version."5.1.1"]

@@ -76,6 +76,7 @@ namespace MegabonkTogether.Services
 
         public bool HasNetplaySessionStarted();
         public bool HasNetplaySessionInitialized();
+        public bool IsDeathPrevented();
 
         public void Reset();
 
@@ -576,8 +577,6 @@ namespace MegabonkTogether.Services
             }
 
             gameBalanceService.Initialize();
-
-            Plugin.Instance.PreventDeath();
         }
 
         private void SendSpawnedObject(uint netplayId, GameObject obj)
@@ -695,7 +694,7 @@ namespace MegabonkTogether.Services
                     playerManagerService.ResetForNextLevel();
                     PrepareForNextLevel();
                     Plugin.Instance.ClearPrefabs();
-                    Plugin.Instance.RestoreDeath(false);
+                    Plugin.Instance.CameraSwitcher.ResetToLocalPlayer();
                     CoroutineRunner.Instance.Stop(LevelUpScreenPatches.CurrentRoutine);
                     //CoroutineRunner.Instance.Stop(EncounterUiPatches.CurrentRoutine);
                     CoroutineRunner.Instance.Stop(ChestWindowUiPatches.CurrentRoutine);
@@ -708,7 +707,7 @@ namespace MegabonkTogether.Services
                     break;
                 case GameEvent.GameOver:
                     currentState = State.GameOver;
-                    Plugin.Instance.RestoreDeath(true);
+                    Plugin.Instance.ShowGameOver();
                     break;
                 default:
                     logger.LogWarning($"Unhandled client event: {gameEvent}");
@@ -809,6 +808,11 @@ namespace MegabonkTogether.Services
         public bool HasNetplaySessionStarted()
         {
             return currentState == State.Started;
+        }
+
+        public bool IsDeathPrevented()
+        {
+            return currentState is State.Started or State.Endgame;
         }
 
         public bool HasNetplaySessionInitialized()
@@ -3737,6 +3741,11 @@ namespace MegabonkTogether.Services
                 udpClientService.SendToAllClients(diedMessage, LiteNetLib.DeliveryMethod.ReliableOrdered);
 
                 var allPlayersAliveIdWithout = playerManagerService.GetAllPlayersAlive().Where(p => p.ConnectionId != playerId).Select(p => p.ConnectionId).ToList();
+                if (allPlayersAliveIdWithout.Count == 0)
+                {
+                    return;
+                }
+
                 var updated = enemyManagerService.ReTargetEnemies(playerId, allPlayersAliveIdWithout);
 
                 IGameNetworkMessage message = new RetargetedEnemies
@@ -3782,6 +3791,11 @@ namespace MegabonkTogether.Services
 
 
                 var allPlayersAliveIdWithout = playerManagerService.GetAllPlayersAlive().Where(p => p.ConnectionId != died.PlayerId).Select(p => p.ConnectionId).ToList();
+                if (allPlayersAliveIdWithout.Count == 0)
+                {
+                    return;
+                }
+
                 var updated = enemyManagerService.ReTargetEnemies(died.PlayerId, allPlayersAliveIdWithout);
 
                 IGameNetworkMessage message = new RetargetedEnemies
@@ -3972,6 +3986,11 @@ namespace MegabonkTogether.Services
             }
 
             var allPlayersAliveIdWithout = playerManagerService.GetAllPlayersAlive().Where(p => p.ConnectionId != disconnected.ConnectionId).Select(p => p.ConnectionId).ToList();
+            if (allPlayersAliveIdWithout.Count == 0)
+            {
+                return;
+            }
+
             var updated = enemyManagerService.ReTargetEnemies(disconnected.ConnectionId, allPlayersAliveIdWithout);
 
             IGameNetworkMessage message = new RetargetedEnemies

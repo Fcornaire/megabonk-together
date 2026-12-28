@@ -50,7 +50,6 @@ namespace MegabonkTogether.Patches
                 Plugin.Instance.ResetWorldSize();
                 Plugin.Instance.CameraSwitcher.ResetToLocalPlayer();
                 Plugin.Instance.ClearPrefabs();
-                Plugin.Instance.RestoreDeath(false);
 
                 GameObject.Destroy(Plugin.Instance.NetworkTab);
                 Plugin.Instance.NetworkTab = null;
