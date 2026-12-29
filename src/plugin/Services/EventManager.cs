@@ -21,6 +21,7 @@ namespace MegabonkTogether.Services
         private static event Action<SpawnedPickup> SpawnedPickupEvents;
         private static event Action<PickupApplied> PickupAppliedEvents;
         private static event Action<PickupFollowingPlayer> PickupFollowingPlayerEvents;
+        private static event Action<PickupsMerged> PickupsMergedEvents;
         private static event Action<SpawnedChest> SpawnedChestEvents;
         private static event Action<ChestOpened> ChestOpenedEvents;
         private static event Action<WeaponAdded> WeaponAddedEvents;
@@ -28,9 +29,8 @@ namespace MegabonkTogether.Services
         private static event Action<StartingChargingShrine> StartingChargingShrineEvents;
         private static event Action<StoppingChargingShrine> StoppingChargingShrineEvents;
         private static event Action<EnemyExploder> EnemyExploderEvents;
-        private static event Action<EnemyDamaged> EnemyDamagedEvents;
+        private static event Action<EnemyHits> EnemyHitsEvents;
         private static event Action<KillingHit> KillingHitEvents;
-        private static event Action<EnemyDebuffed> EnemyDebuffedEvents;
         private static event Action<SpawnedEnemySpecialAttack> SpawnedEnemySpecialAttackEvents;
         private static event Action<StartingChargingPylon> StartingChargingPylonEvents;
         private static event Action<StoppingChargingPylon> StoppingChargingPylonEvents;
@@ -49,7 +49,6 @@ namespace MegabonkTogether.Services
         private static event Action<LampStateChanged> LampStateChangedEvents;
         private static event Action<PlayerLevelUp> PlayerLevelUpEvents;
         private static event Action<ClockUpdate> ClockUpdateEvents;
-        private static event Action<LightningStrike> LightningStrikeEvents;
         private static event Action<TornadoesSpawned> TornadoesSpawnedEvents;
         private static event Action<StormStarted> StormStartedEvents;
         private static event Action<StormStopped> StormStoppedEvents;
@@ -219,6 +218,19 @@ namespace MegabonkTogether.Services
             });
         }
 
+        public static void SubscribePickupsMergedEvents(Action<PickupsMerged> action)
+        {
+            PickupsMergedEvents += action;
+        }
+
+        public static void OnPickupsMerged(PickupsMerged pickupsMerged)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                PickupsMergedEvents?.Invoke(pickupsMerged);
+            });
+        }
+
         public static void SubscribePickupFollowingPlayerEvents(Action<PickupFollowingPlayer> action)
         {
             PickupFollowingPlayerEvents += action;
@@ -318,16 +330,16 @@ namespace MegabonkTogether.Services
             });
         }
 
-        public static void SubscribeEnemyDamagedEvents(Action<EnemyDamaged> action)
+        public static void SubscribeEnemyHitsEvents(Action<EnemyHits> action)
         {
-            EnemyDamagedEvents += action;
+            EnemyHitsEvents += action;
         }
 
-        public static void OnEnemyDamaged(EnemyDamaged enemyDamaged)
+        public static void OnEnemyHits(EnemyHits enemyHits)
         {
             MainThreadDispatcher.Enqueue(() =>
             {
-                EnemyDamagedEvents?.Invoke(enemyDamaged);
+                EnemyHitsEvents?.Invoke(enemyHits);
             });
         }
 
@@ -341,19 +353,6 @@ namespace MegabonkTogether.Services
             MainThreadDispatcher.Enqueue(() =>
             {
                 KillingHitEvents?.Invoke(killingHit);
-            });
-        }
-
-        public static void SubscribeEnemyDebuffedEvents(Action<EnemyDebuffed> action)
-        {
-            EnemyDebuffedEvents += action;
-        }
-
-        public static void OnEnemyDebuffed(EnemyDebuffed enemyDebuffed)
-        {
-            MainThreadDispatcher.Enqueue(() =>
-            {
-                EnemyDebuffedEvents?.Invoke(enemyDebuffed);
             });
         }
 
@@ -585,19 +584,6 @@ namespace MegabonkTogether.Services
             MainThreadDispatcher.Enqueue(() =>
             {
                 ClockUpdateEvents?.Invoke(clockUpdate);
-            });
-        }
-
-        public static void SubscribeLightningStrikeEvents(Action<LightningStrike> action)
-        {
-            LightningStrikeEvents += action;
-        }
-
-        public static void OnLightningStrike(LightningStrike lightningStrike)
-        {
-            MainThreadDispatcher.Enqueue(() =>
-            {
-                LightningStrikeEvents?.Invoke(lightningStrike);
             });
         }
 

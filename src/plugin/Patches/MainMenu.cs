@@ -31,9 +31,11 @@ namespace MegabonkTogether.Patches
 
             var go = UnityEngine.Object.Instantiate(playBtn.gameObject);
 
+            UnityEngine.UI.MaskableGraphic background = null;
             var originalButton = go.GetComponent<MyButtonNormal>();
             if (originalButton != null)
             {
+                background = originalButton.background;
                 UnityEngine.Object.DestroyImmediate(originalButton);
             }
 
@@ -44,6 +46,7 @@ namespace MegabonkTogether.Patches
             }
 
             var customButton = go.AddComponent<PlayTogetherButton>();
+            customButton.background = background;
             customButton.SetMainMenu(__instance);
 
             var textWrapper = go.GetComponent<ButtonTextWrapper>();

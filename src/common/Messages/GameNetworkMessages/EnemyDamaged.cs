@@ -3,7 +3,7 @@
 namespace MegabonkTogether.Common.Messages
 {
     [MemoryPackable]
-    public partial class EnemyDamaged : IGameNetworkMessage
+    public partial class EnemyDamaged
     {
         public uint EnemyId { get; set; }
         public float Damage { get; set; }

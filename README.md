@@ -81,6 +81,13 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 💥 **Fixed the game sometimes crashing when a player joins or leaves the lobby**
 - 🔔 **Fixed players sometimes not being notified when another player leaves**
 - 🔌 **Fixed the match sometimes ending for everybody when a player leaves**
+- 🧲 **Fixed pickups sometimes being applied twice or not at all**
+- ✨ **Fixed the host getting more XP per pickup than the other players**
+- ⏲️ **Fixed the host having to wait 2 seconds before getting a new pickup**
+- 🗿 **Fixed errors spamming on every enemy death after a challenge shrine was used**
+- 🧹 **Fixed some errors and warnings spamming the logs**
+- 👹 **Fixed boss health bars not being the same for everybody**
+- 🚀 **Fixed big FPS drops for players who are not the host when there is a lot of on-hit items**
 
 ### v5.1.1
 

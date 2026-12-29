@@ -5,6 +5,7 @@ using HarmonyLib;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
 using MonoMod.Utils;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace MegabonkTogether.Patches
@@ -57,12 +58,39 @@ namespace MegabonkTogether.Patches
                 return;
             }
 
-            DynamicData.For(__result).Data.Clear();
-
             var isServer = synchronizationService.IsServerMode() ?? false;
             if (isServer)
             {
                 synchronizationService.OnPickupSpawned(__result, ePickup, pos, value);
+            }
+        }
+
+        /// <summary>
+        /// Clients never merge pickups
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(PickupManager.CheckOverlap))]
+        public static bool CheckOverlap_Prefix(ref bool __result)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted() || (synchronizationService.IsServerMode() ?? false))
+            {
+                return true;
+            }
+
+            __result = false;
+            return false;
+        }
+
+        /// <summary>
+        /// A pickup already flying to a player can't receive another one
+        /// </summary>
+        [HarmonyPostfix]
+        [HarmonyPatch(nameof(PickupManager.CheckOverlap))]
+        public static void CheckOverlap_Postfix(Pickup overlappingPickup, ref bool __result)
+        {
+            if (__result && synchronizationService.HasNetplaySessionStarted() && DynamicData.For(overlappingPickup).Get<uint?>("ownerId").HasValue)
+            {
+                __result = false;
             }
         }
 
@@ -85,33 +113,44 @@ namespace MegabonkTogether.Patches
                 return false;
             }
 
+            var pickupIdsByPlayer = new Dictionary<uint, List<uint>>();
             var xpPickups = pickupManagerService.GetAllPickupXp();
             foreach ((var pickupId, var pickup) in xpPickups)
             {
                 var dynPickup = DynamicData.For(pickup);
-
-                var randomConnectionId = playerManagerService.GetRandomPlayerAliveConnectionId();
-                if (randomConnectionId.HasValue)
+                if (dynPickup.Get<uint?>("ownerId").HasValue)
                 {
-                    if (playerManagerService.IsLocalConnectionId(randomConnectionId.Value))
-                    {
-                        dynPickup.Set("ownerId", playerManagerService.GetLocalPlayer().ConnectionId);
-                        pickup.StartFollowingPlayer(GameManager.Instance.player.transform);
-                        synchronizationService.SendPickupFollowingPlayer(playerManagerService.GetLocalPlayer().ConnectionId, pickupId);
-                        continue;
-                    }
-                    else
-                    {
-                        var randomNetPlayer = playerManagerService.GetNetPlayerByNetplayId(randomConnectionId.Value);
-                        if (randomNetPlayer != null)
-                        {
-                            dynPickup.Set("ownerId", randomNetPlayer.ConnectionId);
-                            pickup.StartFollowingPlayer(randomNetPlayer.Model.transform);
-                            synchronizationService.SendPickupFollowingPlayer(randomNetPlayer.ConnectionId, pickupId);
-                            continue;
-                        }
-                    }
+                    continue;
                 }
+
+                var playerId = playerManagerService.GetRandomPlayerAliveConnectionId();
+                if (!playerId.HasValue)
+                {
+                    continue;
+                }
+
+                var target = playerManagerService.IsLocalConnectionId(playerId.Value)
+                    ? GameManager.Instance.player.transform
+                    : playerManagerService.GetNetPlayerByNetplayId(playerId.Value)?.Model.transform;
+                if (target == null)
+                {
+                    continue;
+                }
+
+                dynPickup.Set("ownerId", playerId.Value);
+                pickup.StartFollowingPlayer(target);
+
+                if (!pickupIdsByPlayer.TryGetValue(playerId.Value, out var pickupIds))
+                {
+                    pickupIds = [];
+                    pickupIdsByPlayer[playerId.Value] = pickupIds;
+                }
+                pickupIds.Add(pickupId);
+            }
+
+            foreach (var (playerId, pickupIds) in pickupIdsByPlayer)
+            {
+                synchronizationService.SendPickupsFollowingPlayer(playerId, pickupIds);
             }
 
             return false;

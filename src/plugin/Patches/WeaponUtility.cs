@@ -44,6 +44,12 @@ namespace MegabonkTogether.Patches
                 return;
             }
 
+            var isServer = synchronizationService.IsServerMode() ?? false;
+            if (!isServer)
+            {
+                return;
+            }
+
             if (!Plugin.CAN_SEND_MESSAGES)
             {
                 return;

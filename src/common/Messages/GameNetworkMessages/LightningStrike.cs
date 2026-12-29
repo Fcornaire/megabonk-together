@@ -3,7 +3,7 @@ using MemoryPack;
 namespace MegabonkTogether.Common.Messages
 {
     [MemoryPackable]
-    public partial class LightningStrike : IGameNetworkMessage
+    public partial class LightningStrike
     {
         public uint EnemyId { get; set; }
         public int Bounces { get; set; }

@@ -68,6 +68,7 @@ namespace MegabonkTogether.Services
         public bool AreAllPeersReady();
         public int GetCurrentReadyPeersCount();
         public int GetLatency(uint connectionId);
+        public bool IsSendQueueFull();
         public void UpdateMode(bool isHost);
         public bool IsHandlingConnection();
         public void CancelAnyNatIntroduction();
@@ -85,6 +86,7 @@ namespace MegabonkTogether.Services
             ManualLogSource logger) : IUdpClientService
     {
         private const int MAX_PACKET_SIZE_BYTES = 1000;
+        private const int MAX_QUEUED_PACKETS = 64;
         private const int STARTING_GAME_UDP_PORT = 27015;
         private int GAME_UDP_PORT = STARTING_GAME_UDP_PORT;
         private NetManager netManager;
@@ -611,6 +613,9 @@ namespace MegabonkTogether.Services
                     case PickupApplied pickupApplied:
                         EventManager.OnPickupApplied(pickupApplied);
                         break;
+                    case PickupsMerged pickupsMerged:
+                        EventManager.OnPickupsMerged(pickupsMerged);
+                        break;
                     case SpawnedChest spawnedChest:
                         EventManager.OnSpawnedChest(spawnedChest);
                         break;
@@ -632,8 +637,8 @@ namespace MegabonkTogether.Services
                     case EnemyExploder enemyExploder:
                         EventManager.OnEnemyExploder(enemyExploder);
                         break;
-                    case EnemyDamaged enemyDamaged:
-                        EventManager.OnEnemyDamaged(enemyDamaged);
+                    case EnemyHits enemyHits:
+                        EventManager.OnEnemyHits(enemyHits);
                         break;
                     case KillingHit killingHit:
                         EventManager.OnKillingHit(killingHit);
@@ -670,9 +675,6 @@ namespace MegabonkTogether.Services
                         break;
                     case StatChanged statChanged:
                         EventManager.OnStatChanged(statChanged);
-                        break;
-                    case LightningStrike lightningStrike:
-                        EventManager.OnLightningStrike(lightningStrike);
                         break;
                     case TornadoesSpawned tornadoesSpawned:
                         EventManager.OnTornadoesSpawned(tornadoesSpawned);
@@ -926,12 +928,8 @@ namespace MegabonkTogether.Services
                         EventManager.OnEnemyExploder(enemyExploder);
                         SendToAllClientsExcept(netPeerId, enemyExploder.SenderId, enemyExploder);
                         break;
-                    case EnemyDamaged enemyDamaged:
-                        EventManager.OnEnemyDamaged(enemyDamaged);
-                        SendToAllClientsExcept(netPeerId, enemyDamaged.AttackerId, enemyDamaged);
-                        break;
-                    case EnemyDebuffed enemyDebuffed:
-                        EventManager.OnEnemyDebuffed(enemyDebuffed);
+                    case EnemyHits enemyHits:
+                        EventManager.OnEnemyHits(enemyHits);
                         break;
                     //case SpawnedEnemySpecialAttack spawnedEnemySpecialAttack:
                     //    EventManager.OnSpawnedEnemySpecialAttack(spawnedEnemySpecialAttack);
@@ -1599,6 +1597,11 @@ namespace MegabonkTogether.Services
 
             var msgBytes = MemoryPackSerializer.Serialize<IGameNetworkMessage>(data);
 
+            if (msgBytes.Length >= MAX_PACKET_SIZE_BYTES)
+            {
+                deliveryMethod = DeliveryMethod.ReliableOrdered;
+            }
+
             if (usesRelay.Any())
             {
                 RelayEnvelope relayEnvelope = new()
@@ -1662,11 +1665,16 @@ namespace MegabonkTogether.Services
 
             if (gamePeers.Count == 0)
             {
-                Plugin.Log.LogWarning("Not connected to host");
                 return;
             }
 
             gamePeers[0].Send(writer, deliveryMethod);
+        }
+
+        public bool IsSendQueueFull()
+        {
+            var peer = usesRelay.Any() ? relayPeer : gamePeers.Values.FirstOrDefault();
+            return peer != null && peer.GetPacketsCountInReliableQueue(0, true) >= MAX_QUEUED_PACKETS;
         }
 
         public void SendToClient<T>(NetPeer client, T data, uint connectionId) where T : IGameNetworkMessage

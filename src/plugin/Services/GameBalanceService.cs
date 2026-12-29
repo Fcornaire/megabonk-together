@@ -125,7 +125,7 @@ namespace MegabonkTogether.Services
             {
                 1 => 1,
                 >= 2 and <= 4 => 2,
-                5 => 3,
+                5 or 6 => 3,
                 _ => 1
             };
         }
