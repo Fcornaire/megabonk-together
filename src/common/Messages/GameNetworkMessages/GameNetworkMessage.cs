@@ -24,7 +24,6 @@ namespace MegabonkTogether.Common.Messages
     [MemoryPackUnion(17, typeof(StartingChargingShrine))]
     [MemoryPackUnion(18, typeof(StoppingChargingShrine))]
     [MemoryPackUnion(19, typeof(EnemyExploder))]
-    [MemoryPackUnion(20, typeof(EnemyDamaged))]
     [MemoryPackUnion(21, typeof(SpawnedEnemySpecialAttack))]
     [MemoryPackUnion(22, typeof(StartingChargingPylon))]
     [MemoryPackUnion(23, typeof(StoppingChargingPylon))]
@@ -45,7 +44,6 @@ namespace MegabonkTogether.Common.Messages
     [MemoryPackUnion(38, typeof(SpawnedRocketProjectile))]
     [MemoryPackUnion(39, typeof(ProjectilesUpdate))]
     [MemoryPackUnion(40, typeof(TomeAdded))]
-    [MemoryPackUnion(41, typeof(LightningStrike))]
     [MemoryPackUnion(42, typeof(TornadoesSpawned))]
     [MemoryPackUnion(43, typeof(StormStarted))]
     [MemoryPackUnion(44, typeof(StormStopped))]
@@ -73,7 +71,7 @@ namespace MegabonkTogether.Common.Messages
     [MemoryPackUnion(66, typeof(CloseEncounter))]
     [MemoryPackUnion(67, typeof(GoldChanged))]
     [MemoryPackUnion(68, typeof(KillingHit))]
-    [MemoryPackUnion(69, typeof(EnemyDebuffed))]
+    [MemoryPackUnion(69, typeof(EnemyHits))]
     [MemoryPackUnion(70, typeof(TornadoesUpdate))]
     [MemoryPackUnion(71, typeof(BouldersUpdate))]
     [MemoryPackUnion(72, typeof(StatChanged))]
@@ -81,6 +79,7 @@ namespace MegabonkTogether.Common.Messages
     [MemoryPackUnion(74, typeof(PlayerLevelUp))]
     [MemoryPackUnion(75, typeof(EncounterReopened))]
     [MemoryPackUnion(76, typeof(ClockUpdate))]
+    [MemoryPackUnion(77, typeof(PickupsMerged))]
     public partial interface IGameNetworkMessage
     {
 

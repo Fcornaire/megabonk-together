@@ -91,7 +91,7 @@ namespace MegabonkTogether.Patches
                 return true;
             }
 
-            return trackerService.IsLocalHit() && !playerManagerService.IsRemotePlayerHealth(__instance);
+            return trackerService.IsLocalHit() && trackerService.IsHitBy(playerManagerService.GetPlayerHealthOwnerId(__instance));
         }
     }
 }

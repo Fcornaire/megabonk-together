@@ -57,6 +57,7 @@ namespace MegabonkTogether.Patches
             if (challengeShrine != null)
             {
                 challengeShrine.done = true;
+                challengeShrine.hasGivenReward = true;
                 challengeShrine.fx.SetActive(true);
                 GameObject.Destroy(challengeShrine.alertIcon);
                 return false;

@@ -5,6 +5,7 @@ using Assets.Scripts.Inventory__Items__Pickups.AbilitiesPassive.Implementations;
 using Assets.Scripts.Inventory__Items__Pickups.Items;
 using Assets.Scripts.Inventory__Items__Pickups.Items.ItemImplementations;
 using Assets.Scripts.Inventory__Items__Pickups.Weapons;
+using Assets.Scripts.Menu.Shop;
 using BepInEx.Logging;
 using MegabonkTogether.Common.Messages;
 using MegabonkTogether.Common.Models;
@@ -25,6 +26,7 @@ namespace MegabonkTogether.Services
         public IEnumerable<Player> GetAllNonHostPlayers();
         public IEnumerable<Player> GetAllPlayers();
         public IEnumerable<Player> GetAllPlayersAlive();
+        public uint? GetClosestReachablePlayer(Vector3 position);
         public IEnumerable<Player> GetAllPlayersExceptLocal();
         public IEnumerable<NetPlayer> GetAllSpawnedNetPlayers();
         public bool AddPlayer(uint connectionId, bool isHost, bool isSelf, string name = "Player");
@@ -73,6 +75,7 @@ namespace MegabonkTogether.Services
         public bool IsRemoteItem(ItemGhost instance);
         public uint? GetItemOwnerId(ItemBase item);
         public uint? GetPassiveOwnerId(PassiveAbility passive);
+        public uint? GetPlayerHealthOwnerId(PlayerHealth playerHealth);
         public void RemovePlayer(uint clientConnectionId);
     }
 
@@ -89,9 +92,10 @@ namespace MegabonkTogether.Services
         private ConcurrentQueue<uint> getNetplayerPositionRequestQueue = new();
         private ConcurrentDictionary<uint, PlayerInventory> playerInventories = new();
         private readonly ConcurrentDictionary<uint, Il2CppSystem.Action<int>> levelUpListenersPerPlayer = new();
-        
-        private readonly Dictionary<IntPtr, NetPlayer> weaponOwners = [];
-        private int weaponOwnersFrame = -1;
+
+        private readonly Dictionary<IntPtr, NetPlayer> weaponOwnersCache = [];
+        private readonly Dictionary<IntPtr, uint?> inventoryOwnersCache = [];
+        private int ownersFrame = -1;
 
         public PlayerManagerService(ManualLogSource logger)
         {
@@ -143,6 +147,33 @@ namespace MegabonkTogether.Services
         public IEnumerable<Player> GetAllPlayersAlive()
         {
             return [.. players.Where(p => p.Value.Hp > 0).Select(p => p.Value)];
+        }
+
+        public uint? GetClosestReachablePlayer(Vector3 position)
+        {
+            return GetAllPlayersAlive()
+                .Select(p => (p.ConnectionId, distance: Vector3.Distance(Quantizer.Dequantize(p.Position), position)))
+                .Where(p => p.distance <= GetPickupReach(p.ConnectionId))
+                .OrderBy(p => p.distance)
+                .Select(p => (uint?)p.ConnectionId)
+                .FirstOrDefault();
+        }
+
+        private float GetPickupReach(uint connectionId)
+        {
+            var inventory = IsLocalConnectionId(connectionId) ? GameManager.Instance.player.inventory : GetNetPlayerByNetplayId(connectionId)?.Inventory;
+            if (inventory == null)
+            {
+                return 0f;
+            }
+
+            var reach = inventory.playerStats.stats[EStat.PickupRange];
+            if (inventory.itemInventory.items.ContainsKey(EItem.SuckyMagnet))
+            {
+                reach = Mathf.Max(reach, inventory.itemInventory.items[EItem.SuckyMagnet].Cast<ItemSuckyHoof>().range);
+            }
+
+            return reach;
         }
 
         public uint? GetRandomPlayerAliveConnectionId()
@@ -419,23 +450,29 @@ namespace MegabonkTogether.Services
                 return null;
             }
 
-            if (weaponOwnersFrame != Time.frameCount)
-            {
-                ForgetWeaponOwners();
-                weaponOwnersFrame = Time.frameCount;
-            }
+            ForgetOwnersOnNewFrame();
 
-            if (!weaponOwners.TryGetValue(weapon.Pointer, out var owner))
+            if (!weaponOwnersCache.TryGetValue(weapon.Pointer, out var owner))
             {
                 owner = spawnedPlayers.Values
                     .FirstOrDefault(np => np.Inventory.weaponInventory.weapons.ContainsValue(weapon));
-                weaponOwners[weapon.Pointer] = owner;
+                weaponOwnersCache[weapon.Pointer] = owner;
             }
 
             return owner;
         }
 
-        public void ForgetWeaponOwners() => weaponOwners.Clear();
+        public void ForgetWeaponOwners() => weaponOwnersCache.Clear();
+
+        private void ForgetOwnersOnNewFrame()
+        {
+            if (ownersFrame != Time.frameCount)
+            {
+                ForgetWeaponOwners();
+                inventoryOwnersCache.Clear();
+                ownersFrame = Time.frameCount;
+            }
+        }
 
         public void UnqueueNetplayerPositionRequest()
         {
@@ -529,7 +566,7 @@ namespace MegabonkTogether.Services
             players.Clear();
             try
             {
-                spawnedPlayers.ToList().ForEach(p => GameObject.Destroy(p.Value.gameObject));
+                spawnedPlayers.Values.Where(p => p != null).ToList().ForEach(p => GameObject.Destroy(p.gameObject));
             }
             catch (Exception ex)
             {
@@ -569,22 +606,40 @@ namespace MegabonkTogether.Services
 
         public uint? GetItemOwnerId(ItemBase item)
         {
-            return GetInventoryOwnerId(inventory => inventory.itemInventory?.Pointer == item.itemInventoryRef?.Pointer);
+            return GetInventoryOwnerId(item.itemInventoryRef?.Pointer ?? IntPtr.Zero, inventory => inventory.itemInventory?.Pointer);
         }
 
         public uint? GetPassiveOwnerId(PassiveAbility passive)
         {
-            return GetInventoryOwnerId(inventory => inventory.passiveAbility?.Pointer == passive.Pointer);
+            return GetInventoryOwnerId(passive.Pointer, inventory => inventory.passiveAbility?.Pointer);
         }
 
-        private uint? GetInventoryOwnerId(Func<PlayerInventory, bool> isOwner)
+        public uint? GetPlayerHealthOwnerId(PlayerHealth playerHealth)
         {
-            if (isOwner(GameManager.Instance.player.inventory))
+            return GetInventoryOwnerId(playerHealth.Pointer, inventory => inventory.playerHealth?.Pointer);
+        }
+
+        private uint? GetInventoryOwnerId(IntPtr pointer, Func<PlayerInventory, IntPtr?> getPointer)
+        {
+            ForgetOwnersOnNewFrame();
+
+            if (!inventoryOwnersCache.TryGetValue(pointer, out var ownerId))
+            {
+                ownerId = FindInventoryOwnerId(pointer, getPointer);
+                inventoryOwnersCache[pointer] = ownerId;
+            }
+
+            return ownerId;
+        }
+
+        private uint? FindInventoryOwnerId(IntPtr pointer, Func<PlayerInventory, IntPtr?> getPointer)
+        {
+            if (getPointer(GameManager.Instance.player.inventory) == pointer)
             {
                 return localConnectionId;
             }
 
-            return spawnedPlayers.Values.FirstOrDefault(netPlayer => netPlayer.Inventory != null && isOwner(netPlayer.Inventory))?.ConnectionId;
+            return spawnedPlayers.Values.FirstOrDefault(netPlayer => netPlayer.Inventory != null && getPointer(netPlayer.Inventory) == pointer)?.ConnectionId;
         }
     }
 }

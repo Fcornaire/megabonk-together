@@ -36,6 +36,10 @@ namespace MegabonkTogether.Scripts
         private const float clockUpdateInterval = 5f;
         private float clockUpdateAccumulator = 0f;
 
+        private const float ENEMY_HITS_TICK_RATE = 20f;
+        private const float enemyHitsTickInterval = 1f / ENEMY_HITS_TICK_RATE;
+        private float enemyHitsAccumulator = 0f;
+
         private bool hasStarted = false;
         private bool? hasFoundMatch = null;
         private bool? hasJoinedFriendlyRoom = null;
@@ -95,10 +99,12 @@ namespace MegabonkTogether.Scripts
                 if (!hasFoundMatch.HasValue && !hasFoundMatch.Value || synchronizationService.IsLoadingNextLevel()) return;
 
                 udpClientService.Poll();
+                synchronizationService.SendSpawnedEnemies();
 
                 if (GameManager.Instance == null || GameManager.Instance.player == null || GameManager.Instance.player.inventory == null) return;
 
                 lobbyUpdateAccumulator += Time.deltaTime;
+                enemyHitsAccumulator += Time.deltaTime;
 
                 if (isHost && isGameStarted)
                 {
@@ -118,6 +124,11 @@ namespace MegabonkTogether.Scripts
                 if (ConsumeTick(ref lobbyUpdateAccumulator, lobbyUpdatetickInterval))
                 {
                     udpClientService.Update();
+                }
+
+                if (ConsumeTick(ref enemyHitsAccumulator, enemyHitsTickInterval))
+                {
+                    synchronizationService.SendEnemyHits();
                 }
 
                 if (!isHost)

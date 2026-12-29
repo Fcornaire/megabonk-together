@@ -83,6 +83,7 @@ namespace MegabonkTogether.Services
         public bool IsLoading();
 
         public void OnSpawnedEnemy(Enemy enemy, EEnemy enemyName, Vector3 position, int waveNumber, bool forceSpawn, EEnemyFlag flag, bool canBeElite, float extraSizeMultiplier);
+        public void SendSpawnedEnemies();
         public void OnSelectedCharacter();
         public void OnEnemyDied(Enemy instance, DamageContainer dc = null, uint? ownerId = null);
         public void OnSpawnedProjectile(Il2CppObjectBase instance, uint? owner = null);
@@ -99,6 +100,7 @@ namespace MegabonkTogether.Services
         public void OnEnemyExploder(Enemy enemy);
         public void OnEnemyDamaged(Enemy instance, DamageContainer damageContainer);
         public void OnEnemyDebuffed(Enemy enemy, EDebuff debuff, float duration, int stacks);
+        public void SendEnemyHits();
         public void OnSpawnedEnemySpecialAttack(Enemy enemy, EnemySpecialAttack attack);
 
         public void PrepareForNextLevel();
@@ -120,7 +122,8 @@ namespace MegabonkTogether.Services
         public void OnTumbleWeedDespawned(InteractableTumbleWeed instance);
         public void OnInteractableFightEnemySpawned(InteractableCharacterFight instance);
         public void OnWantToStartFollowingPickup(Pickup instance);
-        public void SendPickupFollowingPlayer(uint pickupId, uint playerId);
+        public void OnPickupsMerged(Pickup from, Pickup into);
+        public void SendPickupsFollowingPlayer(uint playerId, List<uint> pickupIds);
         public void OnItemAdded(EItem item);
         public void OnItemRemoved(EItem item);
         public void OnWeaponToggled(WeaponInventory instance, EWeapon eWeapon, bool enable);
@@ -156,6 +159,8 @@ namespace MegabonkTogether.Services
         private readonly ConcurrentBag<SpawnedObjectInCrypt> toUpdate = [];
         private readonly ConcurrentQueue<SpawnedEnemy> pendingEnemySpawns = new();
         private readonly HashSet<uint> enemiesDiedBeforeSpawn = [];
+        private readonly List<(Enemy enemy, SpawnedEnemy message)> enemySpawnsToSend = [];
+        private readonly EnemyHitBuffer enemyHitBuffer = new();
         private readonly Dictionary<EEnemy, Material> clonedExtraEnemyMaterials = [];
         private Coroutine newObjectToSpawnRoutine;
         private Coroutine pendingEnemySpawnRoutine;
@@ -218,6 +223,7 @@ namespace MegabonkTogether.Services
             EventManager.SubscribeSpawnedPickupEvents(OnReceivedSpawnedPickup);
             EventManager.SubscribePickupAppliedEvents(OnReceivedPickupApplied);
             EventManager.SubscribePickupFollowingPlayerEvents(OnReceivedPickupFollowingPlayer);
+            EventManager.SubscribePickupsMergedEvents(OnReceivedPickupsMerged);
             EventManager.SubscribeSpawnedChestEvents(OnReceivedSpawnedChest);
             EventManager.SubscribeChestOpenedEvents(OnReceivedChestOpened);
             EventManager.SubscribeWeaponAddedEvents(OnReceivedWeaponAdded);
@@ -225,9 +231,8 @@ namespace MegabonkTogether.Services
             EventManager.SubscribeStartingChargingShrineEvents(OnReceivedStartingToChargingShrine);
             EventManager.SubscribeStoppingChargingShrineEvents(OnReceivedStoppingChargingShrine);
             EventManager.SubscribeEnemyExploderEvents(OnReceivedEnemyExploder);
-            EventManager.SubscribeEnemyDamagedEvents(OnReceivedEnemyDamaged);
+            EventManager.SubscribeEnemyHitsEvents(OnReceivedEnemyHits);
             EventManager.SubscribeKillingHitEvents(OnReceivedKillingHit);
-            EventManager.SubscribeEnemyDebuffedEvents(OnReceivedEnemyDebuffed);
             EventManager.SubscribeSpawnedEnemySpecialAttackEvents(OnReceivedSpawnedEnemySpecialAttack);
             EventManager.SubscribeStartingChargingPylonEvents(OnReceivedStartingToChargingPylon);
             EventManager.SubscribeStoppingChargingPylonEvents(OnReceivedStoppingChargingPylon);
@@ -243,7 +248,6 @@ namespace MegabonkTogether.Services
             EventManager.SubscribeProjectilesUpdateEvents(OnReceivedProjectilesUpdate);
             EventManager.SubscribeTomeAddedEvents(OnReceivedTomeAdded);
             EventManager.SubscribeStatChangedEvents(OnReceivedStatChanged);
-            EventManager.SubscribeLightningStrikeEvents(OnReceivedLightningStrike);
             EventManager.SubscribeTornadoesSpawnedEvents(OnReceivedTornadoesSpawned);
             EventManager.SubscribeStormStartedEvents(OnReceivedStormStarted);
             EventManager.SubscribeStormStoppedEvents(OnReceivedStormStopped);
@@ -810,6 +814,8 @@ namespace MegabonkTogether.Services
 
             pendingEnemySpawns.Clear();
             enemiesDiedBeforeSpawn.Clear();
+            enemySpawnsToSend.Clear();
+            enemyHitBuffer.Clear();
             Patches.Enemies.EnemyPatch.EnemiesDistanceThrottler.ClearAll();
 
             Plugin.Instance.NetPlayersDisplayer.ResetCards();
@@ -928,7 +934,7 @@ namespace MegabonkTogether.Services
 
             enemyManagerService.RebalanceIfNeededReviverEnemy(enemy, Plugin.Instance.CurrentReviver, Plugin.Instance.CurrentReviverOwner);
 
-            IGameNetworkMessage message = new SpawnedEnemy
+            var message = new SpawnedEnemy
             {
                 Flag = enemy.IsElite() ? (int)EEnemyFlag.Elite : (int)flag,
                 Id = netplayId,
@@ -943,7 +949,22 @@ namespace MegabonkTogether.Services
                 ReviverId = Plugin.Instance.CurrentReviver
             };
 
-            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+            enemySpawnsToSend.Add((enemy, message));
+        }
+
+        public void SendSpawnedEnemies()
+        {
+            foreach (var (enemy, message) in enemySpawnsToSend)
+            {
+                if (enemy != null)
+                {
+                    message.Hp = enemy.maxHp;
+                }
+
+                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableUnordered);
+            }
+
+            enemySpawnsToSend.Clear();
         }
 
         private void OnReceivedSpawnedEnemy(SpawnedEnemy spawnedEnemy)
@@ -1616,17 +1637,36 @@ namespace MegabonkTogether.Services
                 return; //Might already be dead
             }
 
-            var isHost = IsServerMode() ?? false;
-            IGameNetworkMessage message = CreateEnemyDamaged(enemySpawned.Key, damageContainer);
+            var isHostAttacking = (IsServerMode() ?? false) && trackerService.IsLocalHit();
+            enemyHitBuffer.Add(CreateEnemyDamaged(enemySpawned.Key, damageContainer), isSourceNeeded: !isHostAttacking);
+        }
 
-            if (isHost)
+        public void SendEnemyHits()
+        {
+            var isHost = IsServerMode() ?? false;
+            if (!isHost && udpClientService.IsSendQueueFull())
             {
-                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.Unreliable); //TODO: Can be unreliable i think ?
+                return;
             }
-            else
+
+            foreach (var hits in enemyHitBuffer.TakeAll())
             {
-                udpClientService.SendToHost(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                if (isHost)
+                {
+                    udpClientService.SendToAllClients(hits, LiteNetLib.DeliveryMethod.Unreliable);
+                }
+                else
+                {
+                    udpClientService.SendToHost(hits, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                }
             }
+        }
+
+        private void OnReceivedEnemyHits(EnemyHits hits)
+        {
+            hits.Damages.ForEach(OnReceivedEnemyDamaged);
+            hits.Debuffs.ForEach(OnReceivedEnemyDebuffed);
+            hits.Strikes.ForEach(OnReceivedLightningStrike);
         }
 
         private EnemyDamaged CreateEnemyDamaged(uint enemyId, DamageContainer damageContainer)
@@ -1728,7 +1768,7 @@ namespace MegabonkTogether.Services
 
         private void ProcOnHitItems(DamageContainer damageContainer)
         {
-            if (trackerService.IsLocalHit())
+            if (damageContainer.procCoefficient > 0f && trackerService.IsLocalHit())
             {
                 Plugin.CAN_SEND_DEBUFFS = true;
 
@@ -1751,14 +1791,14 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            udpClientService.SendToHost(new EnemyDebuffed
+            enemyHitBuffer.Add(new EnemyDebuffed
             {
                 EnemyId = enemySpawned.Key,
                 OwnerId = playerManagerService.GetLocalPlayer().ConnectionId,
                 Debuff = (int)debuff,
                 Duration = duration,
                 Stacks = stacks
-            }, LiteNetLib.DeliveryMethod.ReliableOrdered);
+            });
         }
 
         private void OnReceivedEnemyDebuffed(EnemyDebuffed debuffed)
@@ -1805,6 +1845,12 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
+                var pendingHits = enemyHitBuffer.Take(enemySpawned.Key);
+                if (pendingHits != null)
+                {
+                    udpClientService.SendToAllClients(pendingHits, LiteNetLib.DeliveryMethod.Unreliable);
+                }
+
                 if (dc?.damage > 0 && diedByOwnerId.HasValue && playerManagerService.IsRemoteConnectionId(diedByOwnerId.Value))
                 {
                     udpClientService.SendToAllClients(new KillingHit
@@ -1929,16 +1975,22 @@ namespace MegabonkTogether.Services
                 return;
             }
 
+            var netplayId = pickupManagerService.GetPickupByReference(pickup).Key;
+            var isMerged = netplayId != 0;
+
             if (ePickup == EPickup.Xp && !IsSharedExperienceEnabled())
             {
-                pickup.value = gameBalanceService.GetPickupXpValue();
+                var boostedValue = value * gameBalanceService.GetPickupXpValue();
+                pickup.AddValue(boostedValue - value);
+                value = boostedValue;
             }
 
-            pickup.readyForPickupTime += 2.0f; //Attempt to compensate for network delay ?
-
-            var netplayId = pickupManagerService.AddSpawnedPickup(pickup);
-
-            DynamicData.For(pickup).Set("pickupId", netplayId);
+            if (!isMerged)
+            {
+                DynamicData.For(pickup).Data.Clear();
+                pickup.readyForPickupTime += 0.3f; //Attempt to compensate for network delay ?
+                netplayId = pickupManagerService.AddSpawnedPickup(pickup);
+            }
 
             IGameNetworkMessage message = new SpawnedPickup
             {
@@ -1953,6 +2005,13 @@ namespace MegabonkTogether.Services
 
         private void OnReceivedSpawnedPickup(SpawnedPickup pickup)
         {
+            var mergedPickup = pickupManagerService.GetSpawnedPickupById(pickup.Id);
+            if (mergedPickup != null)
+            {
+                mergedPickup.AddValue(pickup.Value);
+                return;
+            }
+
             Plugin.CAN_SPAWN_PICKUPS = true;
             var spawnedPickup = PickupManager.Instance.SpawnPickup((EPickup)pickup.Pickup, pickup.Position.ToUnityVector3(), pickup.Value, false);
             Plugin.CAN_SPAWN_PICKUPS = false;
@@ -1962,12 +2021,52 @@ namespace MegabonkTogether.Services
             //    spawnedPickup.value = gameBalanceService.GetPickupXpValue();
             //}
 
-
-            var dynP = DynamicData.For(spawnedPickup);
-            dynP.Data.Clear();
-
+            DynamicData.For(spawnedPickup).Data.Clear();
             pickupManagerService.SetSpawnedPickup(pickup.Id, spawnedPickup);
-            dynP.Set("pickupId", pickup.Id);
+        }
+
+        public void OnPickupsMerged(Pickup from, Pickup into)
+        {
+            var fromId = pickupManagerService.GetPickupByReference(from).Key;
+            if (fromId == 0)
+            {
+                return;
+            }
+
+            pickupManagerService.UnregisterPickup(fromId);
+            DynamicData.For(from).Data.Clear();
+
+            IGameNetworkMessage message = new PickupsMerged
+            {
+                FromId = fromId,
+                IntoId = pickupManagerService.GetPickupByReference(into).Key
+            };
+
+            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+        }
+
+        private void OnReceivedPickupsMerged(PickupsMerged merged)
+        {
+            var from = pickupManagerService.GetSpawnedPickupById(merged.FromId);
+            if (from == null)
+            {
+                return;
+            }
+
+            var into = pickupManagerService.GetSpawnedPickupById(merged.IntoId);
+            if (into != null)
+            {
+                into.AddValue(from);
+            }
+
+            DespawnPickup(merged.FromId, from);
+        }
+
+        private void DespawnPickup(uint pickupId, Pickup pickup)
+        {
+            pickupManagerService.RemoveSpawnedPickupById(pickupId);
+            DynamicData.For(pickup).Data.Clear();
+            PickupManager.Instance.DespawnPickup(pickup);
         }
 
         public void OnPickupOrbSpawned(EPickup ePickup, Vector3 pos)
@@ -1993,9 +2092,8 @@ namespace MegabonkTogether.Services
             (var pickupId, var pickupSpawned) = pickupManagerService.GetPickupByReference(instance);
             if (pickupSpawned == null)
             {
-                logger.LogWarning($"Pickup {pickupId} not found in PickupManagerService when processing OnPickupApplied. Deleting");
+                logger.LogWarning($"Pickup {pickupId} not found in PickupManagerService when processing OnPickupApplied");
                 DynamicData.For(instance).Data.Clear();
-                PickupManager.Instance.DespawnPickup(instance);
 
                 return;
             }
@@ -2031,9 +2129,13 @@ namespace MegabonkTogether.Services
 
             if (pickup.ePickup == EPickup.Time || pickup.ePickup == EPickup.Magnet) //Apply for all clients
             {
+                pickupManagerService.RemoveSpawnedPickupById(applied.PickupId);
+                DynamicData.For(pickup).Data.Clear();
+
                 Plugin.CAN_SEND_MESSAGES = false;
                 pickup.ApplyPickup();
                 Plugin.CAN_SEND_MESSAGES = true;
+                return;
             }
             //else if (pickup.ePickup == EPickup.Xp && IsSharedExperienceEnabled()) //Apply xp pickup for all clients if shared xp enabled
             //{
@@ -2100,21 +2202,11 @@ namespace MegabonkTogether.Services
                 }
             }
 
-            DynamicData.For(pickup).Data.Clear();
-
-            PickupManager.Instance.DespawnPickup(pickup);
-            pickupManagerService.RemoveSpawnedPickupById(applied.PickupId);
+            DespawnPickup(applied.PickupId, pickup);
         }
 
         private void OnReceivedPickupFollowingPlayer(PickupFollowingPlayer player)
         {
-            var pickup = pickupManagerService.GetSpawnedPickupById(player.PickupId);
-            if (pickup == null)
-            {
-                logger.LogWarning($"Pickup {player.PickupId} not found in PickupManagerService when processing OnReceivedPickupFollowingPlayer by player {player.PlayerId}.");
-                return;
-            }
-
             Transform target;
             var netPlayer = playerManagerService.GetNetPlayerByNetplayId(player.PlayerId);
             if (netPlayer == null)
@@ -2134,34 +2226,48 @@ namespace MegabonkTogether.Services
                 target = netPlayer.Model.transform;
             }
 
-            var dynPickup = DynamicData.For(pickup);
-            dynPickup.Set("ownerId", player.PlayerId);
-
             Plugin.CAN_SEND_MESSAGES = false;
-            pickup.StartFollowingPlayer(target);
+            foreach (var pickupId in player.PickupIds)
+            {
+                var pickup = pickupManagerService.GetSpawnedPickupById(pickupId);
+                if (pickup == null)
+                {
+                    logger.LogWarning($"Pickup {pickupId} not found in PickupManagerService when processing OnReceivedPickupFollowingPlayer by player {player.PlayerId}");
+                    continue;
+                }
+
+                DynamicData.For(pickup).Set("ownerId", player.PlayerId);
+                pickup.StartFollowingPlayer(target);
+            }
             Plugin.CAN_SEND_MESSAGES = true;
         }
 
         public void OnWantToStartFollowingPickup(Pickup instance)
         {
             var isServer = IsServerMode() ?? false;
+            var pickupId = pickupManagerService.GetPickupByReference(instance).Key;
+            var ownerId = playerManagerService.PeakNetplayerPositionRequest() ?? playerManagerService.GetLocalPlayer().ConnectionId;
 
-            if (!isServer)
+            if (isServer)
             {
-                DynamicData.For(instance).Set("hasSentAlready", true);
-
-                IGameNetworkMessage message = new WantToStartFollowingPickup
-                {
-                    PickupId = pickupManagerService.GetPickupByReference(instance).Key,
-                    OwnerId = playerManagerService.GetLocalPlayer().ConnectionId
-                };
-
-                udpClientService.SendToHost(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+                HandleWantToStartFollowingPickup(ownerId, pickupId);
+                return;
             }
-            else
+
+            if (playerManagerService.IsRemoteConnectionId(ownerId))
             {
-                HandleWantToStartFollowingPickup(playerManagerService.GetLocalPlayer().ConnectionId, pickupManagerService.GetPickupByReference(instance).Key);
+                return;
             }
+
+            DynamicData.For(instance).Set("hasSentAlready", true);
+
+            IGameNetworkMessage message = new WantToStartFollowingPickup
+            {
+                PickupId = pickupId,
+                OwnerId = ownerId
+            };
+
+            udpClientService.SendToHost(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
         }
 
         private void HandleWantToStartFollowingPickup(uint ownerId, uint pickupId)
@@ -2180,8 +2286,8 @@ namespace MegabonkTogether.Services
                 {
                     IGameNetworkMessage msg = new PickupFollowingPlayer
                     {
-                        PickupId = pickupId,
-                        PlayerId = currentOwnerId.Value
+                        PlayerId = currentOwnerId.Value,
+                        PickupIds = [pickupId]
                     };
                     udpClientService.SendToAllClients(msg, LiteNetLib.DeliveryMethod.ReliableOrdered);
                 }
@@ -2189,12 +2295,17 @@ namespace MegabonkTogether.Services
                 return;
             }
 
+            if (pickup.ePickup == EPickup.Xp)
+            {
+                ownerId = playerManagerService.GetClosestReachablePlayer(pickup.transform.position) ?? ownerId;
+            }
+
             DynamicData.For(pickup).Set("ownerId", ownerId);
 
             IGameNetworkMessage message = new PickupFollowingPlayer
             {
-                PickupId = pickupId,
-                PlayerId = ownerId
+                PlayerId = ownerId,
+                PickupIds = [pickupId]
             };
 
             udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
@@ -2206,12 +2317,12 @@ namespace MegabonkTogether.Services
             HandleWantToStartFollowingPickup(pickupMessage.OwnerId, pickupMessage.PickupId);
         }
 
-        public void SendPickupFollowingPlayer(uint ownerId, uint pickupId)
+        public void SendPickupsFollowingPlayer(uint playerId, List<uint> pickupIds)
         {
             IGameNetworkMessage message = new PickupFollowingPlayer
             {
-                PickupId = pickupId,
-                PlayerId = ownerId
+                PlayerId = playerId,
+                PickupIds = pickupIds
             };
             udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
         }
@@ -2896,6 +3007,7 @@ namespace MegabonkTogether.Services
                         else
                         {
                             shrineChallenge.done = true;
+                            shrineChallenge.hasGivenReward = true;
                             shrineChallenge.fx.SetActive(true);
                             GameObject.Destroy(shrineChallenge.alertIcon);
                         }
@@ -4158,6 +4270,12 @@ namespace MegabonkTogether.Services
                 return;
             }
 
+            foreach (var (pickupId, pickup) in pickupManagerService.GetPickupsOwnedBy(disconnected.ConnectionId))
+            {
+                DynamicData.For(pickup).Data.Clear();
+                HandleWantToStartFollowingPickup(playerManagerService.GetLocalPlayer().ConnectionId, pickupId);
+            }
+
             if (IsSharedExperienceEnabled() && encounterService.IsClosable()) //Making sure to unblock people if somemone leave and we can close
             {
                 IGameNetworkMessage closeMessage = new CloseEncounter
@@ -4196,7 +4314,7 @@ namespace MegabonkTogether.Services
 
             var ownerId = trackerService.CurrentAttackerId ?? playerManagerService.GetLocalPlayer().ConnectionId;
 
-            IGameNetworkMessage message = new LightningStrike
+            enemyHitBuffer.Add(new LightningStrike
             {
                 EnemyId = enemySpawned.Key,
                 Bounces = bounces,
@@ -4212,9 +4330,7 @@ namespace MegabonkTogether.Services
                 BounceRange = bounceRange,
                 BounceProcCoefficient = bounceProcCoefficient,
                 OwnerId = ownerId
-            };
-
-            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+            });
         }
 
         private void OnReceivedLightningStrike(LightningStrike lightningStrike)
@@ -4226,16 +4342,18 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            var damageContainer = new DamageContainer(lightningStrike.DamageProcCoefficient, lightningStrike.DamageSource);
-            damageContainer.damage = lightningStrike.Damage;
-            damageContainer.damageEffect = (EDamageEffect)lightningStrike.DamageEffect;
-            damageContainer.damageBlockedByArmor = lightningStrike.DamageBlockedByArmor;
-            damageContainer.crit = lightningStrike.DamageIsCrit;
-            damageContainer.element = (EElement)lightningStrike.DamageElement;
-            damageContainer.flags = (DcFlags)lightningStrike.DamageFlags;
-            damageContainer.knockback = lightningStrike.DamageKnockback;
-            damageContainer.damageSource = lightningStrike.DamageSource;
-            damageContainer.procCoefficient = lightningStrike.DamageProcCoefficient;
+            var damageContainer = new DamageContainer(lightningStrike.DamageProcCoefficient, lightningStrike.DamageSource)
+            {
+                damage = lightningStrike.Damage,
+                damageEffect = (EDamageEffect)lightningStrike.DamageEffect,
+                damageBlockedByArmor = lightningStrike.DamageBlockedByArmor,
+                crit = lightningStrike.DamageIsCrit,
+                element = (EElement)lightningStrike.DamageElement,
+                flags = (DcFlags)lightningStrike.DamageFlags,
+                knockback = lightningStrike.DamageKnockback,
+                damageSource = lightningStrike.DamageSource,
+                procCoefficient = lightningStrike.DamageProcCoefficient
+            };
 
             Plugin.CAN_SEND_MESSAGES = false;
             var previousAttacker = trackerService.SetAttacker(lightningStrike.OwnerId);
