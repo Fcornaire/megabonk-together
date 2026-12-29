@@ -21,7 +21,7 @@ changes = [
     "Echo Shard should also be fixed",
     "Fixed the host item damage being applied multiple times",
     "Fixed the game sometimes continuing after everybody died",
-    "Fixed enemies sometimes walking away from the players from eveybody",
+    "Fixed enemies sometimes walking away from everybody",
     "Fixed some objects (like boulders, pillars) not being at the same place for everybody",
     "Fixed players sometimes starting inside a building on the desert",
     "Fixed desert tornadoes not being at the same place for everybody",
@@ -30,7 +30,21 @@ changes = [
     "Fixed the final boss missing or appearing twice when a player was slow to load",
     "Fixed mini bosses and swarms sometimes never coming",
     "Fixed Players hat and skin not being properly synchronized",
-    "Fixed the game sometimes freezing (black screen) when loading a map"
+    "Fixed the game sometimes freezing (black screen) when loading a map",
+    "Fixed tomes and shrines stats doing nothing on the weapons of players who are not the host",
+    "Fixed Dicehead giving random stats to everybody",
+    "Fixed the game being stuck waiting for choices when a player has everything maxed or uses auto select (Shared Experience)",
+    "Fixed XP being lost when multiple players pick some at the same time (Shared Experience)",
+    "Fixed the graveyard boss fight not starting properly for some players",
+    "Fixed the graveyard boss lamps not going out at the same time for everybody",
+    "Fixed items having no effect on the weapons of players who are not the host after the first stage",
+    "Fixed passives following the host's level instead of the player's level",
+    "Fixed shrines, pylons and lamps not charging anymore when another player leaves the zone",
+    "Fixed the timer slowly drifting between players",
+    "Fixed chests sometimes closing by themselves when opened during a level up (Shared Experience)",
+    "Fixed the game sometimes crashing when a player joins or leaves the lobby",
+    "Fixed players sometimes not being notified when another player leaves",
+    "Fixed the match sometimes ending for everybody when a player leaves"
 ]
 
 [version."5.1.1"]

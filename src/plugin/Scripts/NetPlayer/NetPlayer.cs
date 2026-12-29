@@ -3,7 +3,9 @@ using Assets.Scripts.Camera;
 using Assets.Scripts.Game.Combat.ConstantAttacks;
 using Assets.Scripts.Inventory__Items__Pickups.Items;
 using Assets.Scripts.Inventory__Items__Pickups.Stats;
+using Assets.Scripts.Menu.Shop;
 using Assets.Scripts.Utility;
+using Inventory__Items__Pickups.Xp_and_Levels;
 using MegabonkTogether.Common.Messages;
 using MegabonkTogether.Extensions;
 using MegabonkTogether.Helpers;
@@ -39,6 +41,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
 
         private uint connectionId { get; set; }
         public uint ConnectionId => connectionId;
+        public bool IsDead => isDead;
 
         public PlayerInventory Inventory => inventory;
 
@@ -51,6 +54,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
         private ISynchronizationService synchronizationService;
         private ITrackerService trackerService;
         private bool hasInitializedConstantAttacks = false;
+        private Il2CppSystem.Action<EStat> statUpdated;
 
         private GameObject minimapIcon;
         private GameObject nameplate;
@@ -65,6 +69,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
             playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
             synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
             trackerService = Plugin.Services.GetService<ITrackerService>();
+            statUpdated = (System.Action<EStat>)OnStatUpdated;
         }
 
         protected void Update()
@@ -81,7 +86,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
 
             if (GameManager.Instance.player.inventory != null && !hasInitializedConstantAttacks)
             {
-                RefreshConstantAttack(new());
+                RunAsOwner(() => RefreshConstantAttack(new()));
                 hasInitializedConstantAttacks = true;
             }
 
@@ -138,9 +143,7 @@ namespace MegabonkTogether.Scripts.NetPlayer
             var previousAttacker = trackerService.SetAttacker(connectionId);
             try
             {
-                playerManagerService.AddGetNetplayerPositionRequest(connectionId);
-                inventory.PhysicsTick();
-                playerManagerService.UnqueueNetplayerPositionRequest();
+                RunAsOwner(inventory.PhysicsTick);
             }
             catch (System.Exception ex)
             {
@@ -149,6 +152,53 @@ namespace MegabonkTogether.Scripts.NetPlayer
             finally
             {
                 trackerService.RestoreAttacker(previousAttacker);
+            }
+        }
+
+        public void RefreshStat(EStat stat)
+        {
+            RunAsOwner(() => inventory.playerStats.UpdateStat(stat));
+        }
+
+        public void LevelUp(int level)
+        {
+            inventory.playerXp.level = level;
+
+            var maxHealth = new StatModifier
+            {
+                stat = EStat.MaxHealth,
+                modification = level,
+                modifyType = EStatModifyType.Flat
+            };
+
+            RunAsOwner(() =>
+            {
+                playerManagerService.GetLevelUpListeners(connectionId)?.Invoke(level);
+                inventory.statInventory.ChangeMovingStat(inventory.playerHealth.lvlHpMovingStatName, maxHealth);
+            });
+        }
+
+        private void RunAsOwner(System.Action action)
+        {
+            var listeners = PlayerStatsNew.A_StatUpdate;
+            playerManagerService.AddGetNetplayerPositionRequest(connectionId);
+            try
+            {
+                PlayerStatsNew.A_StatUpdate = statUpdated;
+                action();
+            }
+            finally
+            {
+                PlayerStatsNew.A_StatUpdate = listeners;
+                playerManagerService.UnqueueNetplayerPositionRequest();
+            }
+        }
+
+        private void OnStatUpdated(EStat stat)
+        {
+            foreach (var constantAttack in constantAttacks.Values)
+            {
+                constantAttack.OnStatUpdate(stat);
             }
         }
 
@@ -179,10 +229,12 @@ namespace MegabonkTogether.Scripts.NetPlayer
             if (inventory == null)
             {
                 Plugin.Instance.SavePlayerInventoryActions();
+                var localLevelUpListeners = PlayerXp.A_LevelUp;
+                PlayerXp.A_LevelUp = null;
                 inventory = new PlayerInventory(characterData);
+                playerManagerService.AddPlayerInventory(connectionId, inventory, PlayerXp.A_LevelUp);
+                PlayerXp.A_LevelUp = localLevelUpListeners;
                 Plugin.Instance.RestorePlayerInventoryActions();
-
-                playerManagerService.AddPlayerInventory(connectionId, inventory);
             }
 
             this.Model.transform.position = GameManager.Instance.player.GetFeetPosition() + new Vector3(2, 0, 0);
@@ -281,7 +333,11 @@ namespace MegabonkTogether.Scripts.NetPlayer
                 GameObject.Destroy(ReturnWeaponWui.gameObject);
             }
 
-            inventory.Cleanup(); //Cleanup is important to prevent interference with local player
+            var hasLeft = playerManagerService.GetAllPlayers().All(p => p.ConnectionId != connectionId);
+            if (hasLeft)
+            {
+                inventory.Cleanup();
+            }
 
             GameObject.Destroy(this.Model);
         }

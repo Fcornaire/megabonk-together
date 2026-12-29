@@ -67,6 +67,20 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 🐷 **Fixed mini bosses and swarms sometimes never coming**
 - 🎩 **Fixed Skins and hats not being properly synchronized**
 - ⬛ **Fixed the game sometimes freezing (black screen) when loading a map**
+- 📈 **Fixed tomes and shrines stats doing nothing on the weapons of players who are not the host**
+- 🎲 **Fixed Dicehead giving random stats to everybody**
+- 🔓 **Fixed the game being stuck on "Waiting for other player(s) choices" when a player has everything maxed or uses auto select (Shared Experience)**
+- ⭐ **Fixed XP being lost when multiple players pick some at the same time (Shared Experience)**
+- 👑 **Fixed the graveyard boss fight not starting properly for some players**
+- 💡 **Fixed the graveyard boss lamps not going out at the same time for everybody**
+- 💪 **Fixed items having no effect on the weapons of players who are not the host after the first stage**
+- 🆙 **Fixed passives following the host's level instead of the player's level**
+- 🔋 **Fixed shrines, pylons and lamps not charging anymore when another player leaves the zone**
+- ⏱️ **Fixed the timer slowly drifting between players**
+- 🎁 **Fixed chests sometimes closing by themselves when opened during a level up (Shared Experience)**
+- 💥 **Fixed the game sometimes crashing when a player joins or leaves the lobby**
+- 🔔 **Fixed players sometimes not being notified when another player leaves**
+- 🔌 **Fixed the match sometimes ending for everybody when a player leaves**
 
 ### v5.1.1
 
@@ -165,7 +179,7 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 
 # Install
 
-This mod has only been developed and tested on windows, probably won't work on other platform (Is the game can even be run on Linux/Mac even ?)
+This mod has been developed and tested on windows. On Linux, you need to run the game with Proton (see [Linux Support](#linux-support-proton--steam-deck))
 
 Also this mod was developed for the 1.0.49 version (ok let me rant a bit, it was developed on previous update but Graveyard update broke some major stuff, i was a bit mad but its okay now, i fixed all the stuff), meaning it will probably break when an official major update drop .
 
@@ -236,7 +250,7 @@ To target a local server, modify the file `{your game path}/BepInEx/config/Megab
 
 # Linux Support (Proton / Steam Deck)
 
-The mod is compatible with Linux via **Proton**. Native Linux support is currently experimental and unstable due to BepInEx 6 compatibility issues with newer kernels (glibc/CET conflicts).
+The mod is compatible with Linux via **Proton**. Native Linux is not supported: BepInEx only recognizes the Windows version of the game, so Proton is required
 
 ## Installation
 

@@ -33,6 +33,9 @@ namespace MegabonkTogether.Scripts
         private const float boulderUpdatetickInterval = 1f / BOULDER_UPDATE_TICK_RATE;
         private float boulderUpdateAccumulator = 0f;
 
+        private const float clockUpdateInterval = 5f;
+        private float clockUpdateAccumulator = 0f;
+
         private bool hasStarted = false;
         private bool? hasFoundMatch = null;
         private bool? hasJoinedFriendlyRoom = null;
@@ -102,6 +105,7 @@ namespace MegabonkTogether.Scripts
                     enemyUpdateAccumulator += Time.deltaTime;
                     projectileUpdateAccumulator += Time.deltaTime;
                     boulderUpdateAccumulator += Time.deltaTime;
+                    clockUpdateAccumulator += Time.deltaTime;
 
                     if (MapController.runConfig.mapData.eMap == EMap.Desert)
                     {
@@ -140,6 +144,11 @@ namespace MegabonkTogether.Scripts
                 if (ConsumeTick(ref boulderUpdateAccumulator, boulderUpdatetickInterval))
                 {
                     udpClientService.UpdateBoulders();
+                }
+
+                if (ConsumeTick(ref clockUpdateAccumulator, clockUpdateInterval))
+                {
+                    udpClientService.UpdateClock();
                 }
             }
             catch (System.Exception ex)

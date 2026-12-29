@@ -334,18 +334,23 @@ namespace MegabonkTogether
                 return false;
             }
 
-            Instance.NotificationQueueManager.EnqueueNotification(
+            MainThreadDispatcher.Enqueue(() => Instance.NotificationQueueManager.EnqueueNotification(
                 localizedName,
                 localizedDescription,
                 descriptionArgs,
                 sfx,
                 item
-            );
+            ));
 
             return true;
         }
 
         public static void GoToMainMenu()
+        {
+            MainThreadDispatcher.Enqueue(LoadMainMenu);
+        }
+
+        private static void LoadMainMenu()
         {
             if (GameManager.Instance == null || GameManager.Instance.player == null)
             {

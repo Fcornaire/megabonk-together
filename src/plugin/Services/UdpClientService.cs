@@ -1,5 +1,6 @@
 ﻿using Assets.Scripts.Inventory__Items__Pickups.Items;
 using Assets.Scripts.Managers;
+using Assets.Scripts.Utility;
 using BepInEx.Logging;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -58,6 +59,7 @@ namespace MegabonkTogether.Services
         public void UpdateTumbleWeeds();
         public void UpdateTornadoes();
         public void UpdateBoulders();
+        public void UpdateClock();
 
         public void Reset();
         public void GameOver();
@@ -434,7 +436,7 @@ namespace MegabonkTogether.Services
             }
             else
             {
-                if (gamePeers.IsEmpty && (Plugin.Instance.Mode.Mode == NetworkModeType.Random || Plugin.Instance.Mode.Mode == NetworkModeType.Friendlies && GameManager.Instance?.player != null))
+                if (gamePeers.IsEmpty && !usesRelay.Any() && (Plugin.Instance.Mode.Mode == NetworkModeType.Random || Plugin.Instance.Mode.Mode == NetworkModeType.Friendlies && GameManager.Instance?.player != null))
                 {
                     Plugin.Log.LogInfo($"All players disconnected, returning to main menu. : is host : {isHost.Value}");
 
@@ -666,6 +668,9 @@ namespace MegabonkTogether.Services
                     case TomeAdded tomeAdded:
                         EventManager.OnTomeAdded(tomeAdded);
                         break;
+                    case StatChanged statChanged:
+                        EventManager.OnStatChanged(statChanged);
+                        break;
                     case LightningStrike lightningStrike:
                         EventManager.OnLightningStrike(lightningStrike);
                         break;
@@ -734,6 +739,15 @@ namespace MegabonkTogether.Services
                         break;
                     case GoldChanged goldChanged:
                         EventManager.OnGoldChanged(goldChanged);
+                        break;
+                    case LampStateChanged lampStateChanged:
+                        EventManager.OnLampStateChanged(lampStateChanged);
+                        break;
+                    case PlayerLevelUp playerLevelUp:
+                        EventManager.OnPlayerLevelUp(playerLevelUp);
+                        break;
+                    case ClockUpdate clockUpdate:
+                        EventManager.OnClockUpdate(clockUpdate);
                         break;
                     default:
                         Plugin.Log.LogWarning($"Unknown message type received. message={message}");
@@ -946,6 +960,10 @@ namespace MegabonkTogether.Services
                         EventManager.OnTomeAdded(tomeAdded);
                         SendToAllClientsExcept(netPeerId, tomeAdded.OwnerId, tomeAdded);
                         break;
+                    case StatChanged statChanged:
+                        EventManager.OnStatChanged(statChanged);
+                        SendToAllClientsExcept(netPeerId, statChanged.OwnerId, statChanged);
+                        break;
                     case InteractableCharacterFightEnemySpawned interactableCharacterFightEnemySpawned:
                         EventManager.OnInteractableCharacterFightEnemySpawned(interactableCharacterFightEnemySpawned);
                         break;
@@ -1000,12 +1018,13 @@ namespace MegabonkTogether.Services
                         SendToAllClientsExcept(netPeerId, addXp.OwnerId, addXp);
                         break;
                     case EncounterClosed encounterClosed:
-                        encounterService.AddClosedEncounterForPlayer(encounterClosed.OwnerId);
+                        encounterService.AddClosedEncounterForPlayer(encounterClosed.OwnerId, encounterClosed.HadWindow);
 
                         if (encounterService.IsClosable())
                         {
                             IGameNetworkMessage closeMessage = new CloseEncounter
                             {
+                                HadWindow = encounterService.HadWindow
                             };
 
                             SendToAllClients(closeMessage, DeliveryMethod.ReliableOrdered);
@@ -1016,6 +1035,13 @@ namespace MegabonkTogether.Services
                     case GoldChanged goldChanged:
                         EventManager.OnGoldChanged(goldChanged);
                         SendToAllClientsExcept(netPeerId, goldChanged.OwnerId, goldChanged);
+                        break;
+                    case PlayerLevelUp playerLevelUp:
+                        EventManager.OnPlayerLevelUp(playerLevelUp);
+                        SendToAllClientsExcept(netPeerId, playerLevelUp.OwnerId, playerLevelUp);
+                        break;
+                    case EncounterReopened encounterReopened:
+                        encounterService.RemoveClosedEncounterForPlayer(encounterReopened.OwnerId);
                         break;
                     default:
                         Plugin.Log.LogWarning($"Unknown message type received {message}");
@@ -1388,6 +1414,27 @@ namespace MegabonkTogether.Services
             var deliveryMethod = serialized.Length >= MAX_PACKET_SIZE_BYTES ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable;
 
             SendToAllClients(serialized, deliveryMethod);
+        }
+
+        public void UpdateClock()
+        {
+            if (isGameOver || !EnsureIsHost())
+            {
+                return;
+            }
+
+            IGameNetworkMessage message = new ClockUpdate
+            {
+                StageIndex = MapController.index,
+                IsCrypt = GameManager.Instance.isCrypt,
+                StageTimer = MyTime.stageTimer,
+                RunTimer = MyTime.runTimer,
+                DifficultyTimer = MyTime.difficultyTimer,
+                FinalSwarmTimer = MyTime.finalSwarmTimer,
+                CryptTimer = MyTime.cryptTimer,
+            };
+
+            SendToAllClients(message, DeliveryMethod.ReliableOrdered);
         }
 
         public void UpdateBoulders()

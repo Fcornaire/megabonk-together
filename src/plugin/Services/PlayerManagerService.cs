@@ -51,7 +51,8 @@ namespace MegabonkTogether.Services
         public void ForgetWeaponOwners();
 
         public void ResetForNextLevel();
-        public void AddPlayerInventory(uint connectionId, PlayerInventory inventory);
+        public void AddPlayerInventory(uint connectionId, PlayerInventory inventory, Il2CppSystem.Action<int> levelUpListeners);
+        public Il2CppSystem.Action<int> GetLevelUpListeners(uint connectionId);
         public PlayerInventory GetPlayerInventory(uint connectionId);
 
         public bool IsGameOver();
@@ -87,6 +88,7 @@ namespace MegabonkTogether.Services
         private ConcurrentQueue<uint> projectileToSpawnQueue = new();
         private ConcurrentQueue<uint> getNetplayerPositionRequestQueue = new();
         private ConcurrentDictionary<uint, PlayerInventory> playerInventories = new();
+        private readonly ConcurrentDictionary<uint, Il2CppSystem.Action<int>> levelUpListenersPerPlayer = new();
         
         private readonly Dictionary<IntPtr, NetPlayer> weaponOwners = [];
         private int weaponOwnersFrame = -1;
@@ -475,12 +477,19 @@ namespace MegabonkTogether.Services
         }
 
         //TODO: cleanup inventories at some point
-        public void AddPlayerInventory(uint connectionId, PlayerInventory inventory)
+        public void AddPlayerInventory(uint connectionId, PlayerInventory inventory, Il2CppSystem.Action<int> levelUpListeners)
         {
             if (!playerInventories.TryAdd(connectionId, inventory))
             {
                 logger.LogWarning($"Failed to add PlayerInventory for ConnectionId: {connectionId}");
             }
+
+            levelUpListenersPerPlayer[connectionId] = levelUpListeners;
+        }
+
+        public Il2CppSystem.Action<int> GetLevelUpListeners(uint connectionId)
+        {
+            return levelUpListenersPerPlayer.TryGetValue(connectionId, out var listeners) ? listeners : null;
         }
 
         public PlayerInventory GetPlayerInventory(uint connectionId)
@@ -506,8 +515,11 @@ namespace MegabonkTogether.Services
             var inventory = GetPlayerInventory(connectionId);
             if (inventory != null)
             {
+                inventory.Cleanup();
                 playerInventories.TryRemove(connectionId, out _);
             }
+
+            levelUpListenersPerPlayer.TryRemove(connectionId, out _);
 
             Plugin.Instance.NetPlayersDisplayer.RemovePlayer(connectionId);
         }
@@ -528,6 +540,7 @@ namespace MegabonkTogether.Services
             getNetplayerPositionRequestQueue.Clear();
             playerInventories.ToList().ForEach(kv => kv.Value.Cleanup());
             playerInventories.Clear();
+            levelUpListenersPerPlayer.Clear();
             localConnectionId = 0;
             isLocalPlayerSet = false;
             hasSelectedCharacter = false;

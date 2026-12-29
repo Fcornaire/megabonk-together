@@ -5,9 +5,12 @@ namespace MegabonkTogether.Services
 {
     public interface IEncounterService
     {
+        public bool HadWindow { get; }
+
         public bool IsClosable();
 
-        public void AddClosedEncounterForPlayer(uint playerId);
+        public void AddClosedEncounterForPlayer(uint playerId, bool hadWindow);
+        public void RemoveClosedEncounterForPlayer(uint playerId);
 
         public void ClearClosedEncounters();
 
@@ -17,12 +20,19 @@ namespace MegabonkTogether.Services
 
     internal class EncounterService(IPlayerManagerService playerManagerService) : IEncounterService
     {
-        private readonly ConcurrentDictionary<uint, byte> closedEncounterPerPlayer = new();
+        private readonly ConcurrentDictionary<uint, bool> closedEncounterPerPlayer = new();
         private bool forceClose = false;
 
-        public void AddClosedEncounterForPlayer(uint playerId)
+        public bool HadWindow => closedEncounterPerPlayer.Values.Any(hadWindow => hadWindow);
+
+        public void AddClosedEncounterForPlayer(uint playerId, bool hadWindow)
         {
-            closedEncounterPerPlayer.TryAdd(playerId, 0);
+            closedEncounterPerPlayer.AddOrUpdate(playerId, hadWindow, (_, previous) => previous || hadWindow);
+        }
+
+        public void RemoveClosedEncounterForPlayer(uint playerId)
+        {
+            closedEncounterPerPlayer.TryRemove(playerId, out _);
         }
 
         public void ClearClosedEncounters()

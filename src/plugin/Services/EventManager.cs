@@ -45,6 +45,10 @@ namespace MegabonkTogether.Services
         private static event Action<PlayerDisconnected> PlayerDisconnectedEvents;
         private static event Action<IEnumerable<Projectile>> ProjectilesUpdateEvents;
         private static event Action<TomeAdded> TomeAddedEvents;
+        private static event Action<StatChanged> StatChangedEvents;
+        private static event Action<LampStateChanged> LampStateChangedEvents;
+        private static event Action<PlayerLevelUp> PlayerLevelUpEvents;
+        private static event Action<ClockUpdate> ClockUpdateEvents;
         private static event Action<LightningStrike> LightningStrikeEvents;
         private static event Action<TornadoesSpawned> TornadoesSpawnedEvents;
         private static event Action<StormStarted> StormStartedEvents;
@@ -529,6 +533,58 @@ namespace MegabonkTogether.Services
             MainThreadDispatcher.Enqueue(() =>
             {
                 TomeAddedEvents?.Invoke(tomeAdded);
+            });
+        }
+
+        public static void SubscribeStatChangedEvents(Action<StatChanged> action)
+        {
+            StatChangedEvents += action;
+        }
+
+        public static void OnStatChanged(StatChanged statChanged)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                StatChangedEvents?.Invoke(statChanged);
+            });
+        }
+
+        public static void SubscribeLampStateChangedEvents(Action<LampStateChanged> action)
+        {
+            LampStateChangedEvents += action;
+        }
+
+        public static void OnLampStateChanged(LampStateChanged lampStateChanged)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                LampStateChangedEvents?.Invoke(lampStateChanged);
+            });
+        }
+
+        public static void SubscribePlayerLevelUpEvents(Action<PlayerLevelUp> action)
+        {
+            PlayerLevelUpEvents += action;
+        }
+
+        public static void OnPlayerLevelUp(PlayerLevelUp playerLevelUp)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                PlayerLevelUpEvents?.Invoke(playerLevelUp);
+            });
+        }
+
+        public static void SubscribeClockUpdateEvents(Action<ClockUpdate> action)
+        {
+            ClockUpdateEvents += action;
+        }
+
+        public static void OnClockUpdate(ClockUpdate clockUpdate)
+        {
+            MainThreadDispatcher.Enqueue(() =>
+            {
+                ClockUpdateEvents?.Invoke(clockUpdate);
             });
         }
 
