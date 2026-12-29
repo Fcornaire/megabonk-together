@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using MegabonkTogether.Common;
 using MegabonkTogether.Configuration;
+using MegabonkTogether.Scripts;
 using MegabonkTogether.Scripts.Button;
 using MegabonkTogether.Scripts.Modal;
 using MegabonkTogether.Services;
@@ -122,7 +123,7 @@ namespace MegabonkTogether.Patches
 
                     Plugin.Log.LogInfo($"Found {changes.Count} version(s) with changes to display");
 
-                    ChangelogModal.Show(changes);
+                    MainThreadDispatcher.Enqueue(() => ChangelogModal.Show(changes));
                 }
                 catch (System.Exception ex)
                 {

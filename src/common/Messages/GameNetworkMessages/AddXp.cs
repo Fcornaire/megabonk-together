@@ -7,7 +7,5 @@ namespace MegabonkTogether.Common.Messages.GameNetworkMessages
     {
         public int Amount { get; set; }
         public uint OwnerId { get; set; }
-        public float LeftOverXp { get; set; }
-        public int Xp { get; set; }
     }
 }

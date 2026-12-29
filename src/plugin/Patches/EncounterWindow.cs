@@ -6,6 +6,7 @@ using HarmonyLib;
 using MegabonkTogether.Helpers;
 using MegabonkTogether.Services;
 using Microsoft.Extensions.DependencyInjection;
+using System.Linq;
 using UnityEngine;
 
 namespace MegabonkTogether.Patches
@@ -15,6 +16,8 @@ namespace MegabonkTogether.Patches
     {
         private static readonly ISynchronizationService synchronizationService = Plugin.Services.GetService<ISynchronizationService>();
         private static readonly IEncounterService encounterService = Plugin.Services.GetService<IEncounterService>();
+        private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
+        private static bool hasRequestedEncounter;
 
         /// <summary>
         /// When changing level, the game will try to pop reward from previous stage missed
@@ -42,7 +45,7 @@ namespace MegabonkTogether.Patches
                 {
                     MyTime.Pause();
                     ScreenTextHelper.Show("Waiting for other player(s) choices...", new Vector2(0, -350));
-                    synchronizationService.RewardFinished();
+                    synchronizationService.RewardFinished(false);
                 }
                 return false;
             }
@@ -60,6 +63,7 @@ namespace MegabonkTogether.Patches
         [HarmonyPatch(nameof(EncounterWindows.AddEncounter))]
         public static bool AddEncounter_Prefix(EncounterWindows __instance, EEncounter rewardWindowType)
         {
+            hasRequestedEncounter = true;
 
             if (!synchronizationService.HasNetplaySessionStarted())
             {
@@ -78,7 +82,7 @@ namespace MegabonkTogether.Patches
                 if (synchronizationService.IsSharedExperienceEnabled())
                 {
                     MyTime.Pause();
-                    synchronizationService.RewardFinished();
+                    synchronizationService.RewardFinished(false);
                     ScreenTextHelper.Show("Waiting for other player(s) choices...", new Vector2(0, -350));
                 }
                 return false;
@@ -87,12 +91,55 @@ namespace MegabonkTogether.Patches
             return true;
         }
 
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(EncounterWindows.OnLevelUp))]
+        public static void OnLevelUp_Prefix(EncounterWindows __instance, int level)
+        {
+            hasRequestedEncounter = level <= __instance.currentLevel;
+
+            if (level > __instance.currentLevel && synchronizationService.HasNetplaySessionStarted())
+            {
+                synchronizationService.OnLevelUp(level);
+            }
+        }
+
+        /// <summary>
+        /// No window opens when everything is maxed or picked automatically,so dont block the other players
+        /// </summary>
+        [HarmonyPostfix]
+        [HarmonyPatch(nameof(EncounterWindows.OnLevelUp))]
+        public static void OnLevelUp_Postfix(EncounterWindows __instance)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted() || !synchronizationService.IsSharedExperienceEnabled())
+            {
+                return;
+            }
+
+            if (hasRequestedEncounter || __instance.encounterInProgress || __instance.rewardQueue.Count > 0)
+            {
+                return;
+            }
+
+            if (playerManagerService.GetAllSpawnedNetPlayers().Any(netPlayer => !IsMaxed(netPlayer.Inventory)))
+            {
+                MyTime.Pause();
+                ScreenTextHelper.Show("Waiting for other player(s) choices...", new Vector2(0, -350));
+            }
+
+            synchronizationService.RewardFinished(false);
+        }
+
+        private static bool IsMaxed(PlayerInventory inventory)
+        {
+            return inventory.weaponInventory.IsMaxed() && inventory.tomeInventory.IsMaxed();
+        }
+
         /// <summary>
         /// Prevent pause on netplay reward pop (Shady guy and other) on non shared experience
         /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(nameof(EncounterWindows.PopReward))]
-        public static void PopReward_Postfix()
+        public static void PopReward_Postfix(EncounterWindows __instance)
         {
             if (!synchronizationService.HasNetplaySessionStarted())
             {
@@ -101,6 +148,11 @@ namespace MegabonkTogether.Patches
 
             if (synchronizationService.IsSharedExperienceEnabled())
             {
+                if (__instance.encounterInProgress)
+                {
+                    synchronizationService.OnEncounterOpened();
+                }
+
                 UiManager.Instance.encounterWindows?.activeEncounterWindow?.gameObject.SetActive(true);
                 return;
             }

@@ -268,15 +268,24 @@ namespace MegabonkTogether.Services
             _ = Task.Run(async () => //TODO: the task might be usesless now (Was preventing a race condition before)
             {
                 await Task.Delay(100);
-                Plugin.Instance.NetworkHandler.ResetNetworking();
-                Plugin.GoToMainMenu();
+                MainThreadDispatcher.Enqueue(() =>
+                {
+                    Plugin.Instance.NetworkHandler.ResetNetworking();
+                    Plugin.GoToMainMenu();
+                });
             });
         }
 
         private void HandleClientDisconnected(ClientDisconnected clientDisconnected)
         {
             Plugin.Log.LogWarning($"Client {clientDisconnected.ClientConnectionId} disconnected from room");
-            playerManagerService.RemovePlayer(clientDisconnected.ClientConnectionId);
+
+            if (GameManager.Instance?.player != null)
+            {
+                return;
+            }
+
+            EventManager.OnPlayerDisconnected(new PlayerDisconnected { ConnectionId = clientDisconnected.ClientConnectionId });
             udpClientService.RemovePeer(clientDisconnected.ClientConnectionId);
         }
 

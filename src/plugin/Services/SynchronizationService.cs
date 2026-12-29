@@ -111,6 +111,7 @@ namespace MegabonkTogether.Services
         public void OnPlayerDied();
         public void OnRunStarted(RunConfig newRunConfig);
         public void OnTomeAdded(TomeInventory instance, TomeData tomeData, Il2CppSystem.Collections.Generic.List<StatModifier> upgradeOffer, ERarity rarity);
+        public void OnStatChanged(StatModifier stat, bool permanent, float timeout);
         public void OnLightningStrike(Enemy enemy, int bounces, DamageContainer dc, float bounceRange, float bounceProcCoefficient);
         public void OnTornadoesSpawned(int amount);
         public void OnStormStarted(DesertStorm instance);
@@ -126,12 +127,15 @@ namespace MegabonkTogether.Services
         public void OnSpawnedObjectInCrypt(GameObject obj);
         public bool OnStartingToChargingLamp(uint value);
         public bool OnStoppingChargingLamp(uint value);
+        public void OnLampStateChanged(uint lampNetplayId, bool isOn);
+        public void OnLevelUp(int level);
+        public void OnEncounterOpened();
         public void OnTimerStarted();
         public void OnHatChanged(EHat eHat);
         public void OnRespawn(uint ownerId, Vector3 position);
         public bool IsSharedExperienceEnabled();
-        public void PlayerXpAddXp(int xp, int amount, float leftOverXp);
-        public void RewardFinished();
+        public void PlayerXpAddXp(int amount);
+        public void RewardFinished(bool hadWindow = true);
         public void OnChangeGold(int amount);
     }
     internal class SynchronizationService : ISynchronizationService
@@ -162,9 +166,11 @@ namespace MegabonkTogether.Services
         private const float SETTLE_REST_DURATION = 2f;
         private const float SETTLE_REST_SPEED = 0.1f;
         private const float SETTLE_MIN_HEIGHT = -500f;
-        private readonly ConcurrentDictionary<uint, ICollection<uint>> shrineChargingPlayers = new();
-        private readonly ConcurrentDictionary<uint, ICollection<uint>> pylonChargingPlayers = new();
-        private readonly ConcurrentDictionary<uint, ICollection<uint>> lampsChargingPlayers = [];
+        private readonly ConcurrentDictionary<uint, HashSet<uint>> shrineChargingPlayers = new();
+        private readonly ConcurrentDictionary<uint, HashSet<uint>> pylonChargingPlayers = new();
+        private readonly ConcurrentDictionary<uint, HashSet<uint>> lampsChargingPlayers = new();
+        private bool hasReportedEncounter;
+        private const float MAX_CLOCK_GAP = 0.5f;
         private readonly List<GameObject> specificDesertGraves = [];
         private InteractableCoffin currentCoffin = null;
 
@@ -236,6 +242,7 @@ namespace MegabonkTogether.Services
             EventManager.SubscribePlayerDisconnectedEvents(OnReceivedPlayerDisconnected);
             EventManager.SubscribeProjectilesUpdateEvents(OnReceivedProjectilesUpdate);
             EventManager.SubscribeTomeAddedEvents(OnReceivedTomeAdded);
+            EventManager.SubscribeStatChangedEvents(OnReceivedStatChanged);
             EventManager.SubscribeLightningStrikeEvents(OnReceivedLightningStrike);
             EventManager.SubscribeTornadoesSpawnedEvents(OnReceivedTornadoesSpawned);
             EventManager.SubscribeStormStartedEvents(OnReceivedStormStarted);
@@ -253,6 +260,9 @@ namespace MegabonkTogether.Services
             EventManager.SubscribeSpawnedObjectInCryptEvents(OnReceivedSpawnedObjectInCrypt);
             EventManager.SubscribeStartingChargingLampEvents(OnReceivedStartingToChargingLamp);
             EventManager.SubscribeStoppingChargingLampEvents(OnReceivedStoppingChargingLamp);
+            EventManager.SubscribeLampStateChangedEvents(OnReceivedLampStateChanged);
+            EventManager.SubscribePlayerLevelUpEvents(OnReceivedPlayerLevelUp);
+            EventManager.SubscribeClockUpdateEvents(OnReceivedClockUpdate);
             EventManager.SubscribeTimerStartedEvents(OnReceivedTimerStarted);
             EventManager.SubscribeHatChangedEvents(OnReceivedHatChanged);
             EventManager.SubscribeSpawnedReviverEvents(OnReceivedSpawnedReviver);
@@ -301,12 +311,12 @@ namespace MegabonkTogether.Services
             toSpawns.Clear();
             toUpdate.Clear();
 
-            shrineChargingPlayers.Clear();
-            pylonChargingPlayers.Clear();
             cancellationTokenSource.Cancel();
             cancellationTokenSource = new CancellationTokenSource();
             cancellationToken = cancellationTokenSource.Token;
             PrepareForNextLevel();
+            encounterService.ClearClosedEncounters();
+            hasReportedEncounter = false;
             playerManagerService.Reset();
             enemyManagerService.ResetReviverSpawnCounts();
 
@@ -785,6 +795,9 @@ namespace MegabonkTogether.Services
             settlingObjects.Clear();
             BouldersHelper.Clear();
             TornadoesHelper.Clear();
+            shrineChargingPlayers.Clear();
+            pylonChargingPlayers.Clear();
+            lampsChargingPlayers.Clear();
 
             spawnedObjectManagerService.ResetForNextLevel();
             enemyManagerService.ResetForNextLevel();
@@ -1072,8 +1085,11 @@ namespace MegabonkTogether.Services
 
                 if (enemy.enemyData.enemyName == EEnemy.GhostKing)
                 {
-                    RsgController.Instance.roomBoss.bossEnemy = enemy;
-                    RsgController.Instance.roomBoss.RefreshBossArmor();
+                    var roomBoss = RsgController.Instance.roomBoss;
+                    roomBoss.bossEnemy = enemy;
+                    roomBoss.hasSpawnedBoss = true;
+                    roomBoss.RefreshBossArmor();
+                    MusicController.Instance.PlayMusicTrack(roomBoss.musicTrackBoss);
                     UiManager.Instance.objective.OnBossSpawned();
                 }
             }
@@ -2397,11 +2413,87 @@ namespace MegabonkTogether.Services
                 var callbacks = TomeInventory.A_TomeUpgrade;
                 TomeInventory.A_TomeUpgrade = null;
                 player.Inventory.tomeInventory.AddTome(tomeData, upgradeModifiers, (ERarity)added.Rarity);
-                player.RefreshConstantAttack(upgradeModifiers);
                 TomeInventory.A_TomeUpgrade = callbacks;
+                player.RefreshStat(tomeData.statModifier.stat);
 
                 Plugin.CAN_SEND_MESSAGES = true;
             }
+        }
+
+        public void OnStatChanged(StatModifier stat, bool permanent, float timeout)
+        {
+            IGameNetworkMessage msg = new StatChanged
+            {
+                OwnerId = playerManagerService.GetLocalPlayer().ConnectionId,
+                Modifier = new StatModifierModel
+                {
+                    StatType = (int)stat.stat,
+                    Value = stat.modification,
+                    ModificationType = (int)stat.modifyType
+                },
+                Permanent = permanent,
+                Timeout = timeout
+            };
+
+            var isHost = IsServerMode() ?? false;
+            if (isHost)
+            {
+                udpClientService.SendToAllClients(msg, LiteNetLib.DeliveryMethod.ReliableOrdered);
+            }
+            else
+            {
+                udpClientService.SendToHost(msg, LiteNetLib.DeliveryMethod.ReliableOrdered);
+            }
+        }
+
+        private void OnReceivedStatChanged(StatChanged changed)
+        {
+            var player = playerManagerService.GetNetPlayerByNetplayId(changed.OwnerId);
+            if (player == null)
+            {
+                logger.LogWarning($"Player not found for ConnectionId {changed.OwnerId} when processing OnReceivedStatChanged");
+                return;
+            }
+
+            var isHost = IsServerMode() ?? false;
+            if (!changed.Permanent && !isHost)
+            {
+                return;
+            }
+
+            var modifier = new StatModifier
+            {
+                stat = (EStat)changed.Modifier.StatType,
+                modification = changed.Modifier.Value,
+                modifyType = (EStatModifyType)changed.Modifier.ModificationType
+            };
+
+            player.Inventory.statInventory.ChangeStat(modifier, changed.Permanent, changed.Timeout, false);
+            player.RefreshStat(modifier.stat);
+        }
+
+        public void OnLevelUp(int level)
+        {
+            IGameNetworkMessage message = new PlayerLevelUp
+            {
+                OwnerId = playerManagerService.GetLocalPlayer().ConnectionId,
+                Level = level
+            };
+
+            var isHost = IsServerMode() ?? false;
+            if (isHost)
+            {
+                udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+            }
+            else
+            {
+                udpClientService.SendToHost(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+            }
+        }
+
+        private void OnReceivedPlayerLevelUp(PlayerLevelUp levelUp)
+        {
+            playerManagerService.GetNetPlayerByNetplayId(levelUp.OwnerId)?.LevelUp(levelUp.Level);
         }
 
         public void OnInteractableUsed(BaseInteractable instance)
@@ -2962,6 +3054,27 @@ namespace MegabonkTogether.Services
             Plugin.CAN_SEND_MESSAGES = true;
         }
 
+        private bool AddCharger(ConcurrentDictionary<uint, HashSet<uint>> chargers, uint netplayId, uint playerId)
+        {
+            var players = GetChargers(chargers, netplayId);
+            players.Add(playerId);
+            return players.Count == 1;
+        }
+
+        private bool RemoveCharger(ConcurrentDictionary<uint, HashSet<uint>> chargers, uint netplayId, uint playerId)
+        {
+            var players = GetChargers(chargers, netplayId);
+            players.Remove(playerId);
+            return players.Count == 0;
+        }
+
+        private HashSet<uint> GetChargers(ConcurrentDictionary<uint, HashSet<uint>> chargers, uint netplayId)
+        {
+            var players = chargers.GetOrAdd(netplayId, _ => []);
+            players.IntersectWith(playerManagerService.GetAllPlayersAlive().Select(p => p.ConnectionId));
+            return players;
+        }
+
         public bool OnStartingToChargingShrine(uint shrineNetplayId)
         {
             var isHost = IsServerMode() ?? false;
@@ -2978,12 +3091,7 @@ namespace MegabonkTogether.Services
                 return false;
             }
 
-            var players = playerManagerService.GetAllPlayers();
-            var chargers = shrineChargingPlayers.FirstOrDefault(p => p.Key == shrineNetplayId).Value;
-
-            shrineChargingPlayers[shrineNetplayId] = [playerManagerService.GetLocalPlayer().ConnectionId];
-
-            if (chargers != null && chargers.Any())
+            if (!AddCharger(shrineChargingPlayers, shrineNetplayId, playerManagerService.GetLocalPlayer().ConnectionId))
             {
                 logger.LogInfo("Another player is already charging this shrine. Preventing re trigger.");
                 return false;
@@ -2999,11 +3107,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                var players = playerManagerService.GetAllPlayers();
-                var chargers = shrineChargingPlayers.FirstOrDefault(p => p.Key == shrine.ShrineNetplayId).Value;
-                shrineChargingPlayers[shrine.ShrineNetplayId] = [shrine.PlayerChargingId];
-
-                if (chargers != null && chargers.Any())
+                if (!AddCharger(shrineChargingPlayers, shrine.ShrineNetplayId, shrine.PlayerChargingId))
                 {
                     return;
                 }
@@ -3071,12 +3175,7 @@ namespace MegabonkTogether.Services
                 return false;
             }
 
-            var players = playerManagerService.GetAllPlayers();
-            var chargers = shrineChargingPlayers.FirstOrDefault(p => p.Key == shrineNetplayId).Value;
-
-            shrineChargingPlayers[shrineNetplayId].Remove(playerManagerService.GetLocalPlayer().ConnectionId);
-
-            if (chargers != null && chargers.Any())
+            if (!RemoveCharger(shrineChargingPlayers, shrineNetplayId, playerManagerService.GetLocalPlayer().ConnectionId))
             {
                 logger.LogInfo("Another player is still charging this shrine. Preventing stop trigger.");
                 return false;
@@ -3092,11 +3191,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                var players = playerManagerService.GetAllPlayers();
-                var chargers = shrineChargingPlayers.FirstOrDefault(p => p.Key == shrine.ShrineNetplayId).Value;
-                shrineChargingPlayers[shrine.ShrineNetplayId].Remove(shrine.PlayerChargingId);
-
-                if (chargers != null && chargers.Any())
+                if (!RemoveCharger(shrineChargingPlayers, shrine.ShrineNetplayId, shrine.PlayerChargingId))
                 {
                     return;
                 }
@@ -3277,12 +3372,7 @@ namespace MegabonkTogether.Services
                 return false;
             }
 
-            var players = playerManagerService.GetAllPlayers();
-            var chargers = pylonChargingPlayers.FirstOrDefault(p => p.Key == pylonNetplayId).Value;
-
-            pylonChargingPlayers[pylonNetplayId] = [playerManagerService.GetLocalPlayer().ConnectionId];
-
-            if (chargers != null && chargers.Any())
+            if (!AddCharger(pylonChargingPlayers, pylonNetplayId, playerManagerService.GetLocalPlayer().ConnectionId))
             {
                 logger.LogInfo("Another player is already charging this shrine. Preventing re trigger.");
                 return false;
@@ -3298,11 +3388,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                var players = playerManagerService.GetAllPlayers();
-                var chargers = pylonChargingPlayers.FirstOrDefault(p => p.Key == pylon.PylonNetplayId).Value;
-                pylonChargingPlayers[pylon.PylonNetplayId] = [pylon.PlayerChargingId];
-
-                if (chargers != null && chargers.Any())
+                if (!AddCharger(pylonChargingPlayers, pylon.PylonNetplayId, pylon.PlayerChargingId))
                 {
                     return;
                 }
@@ -3370,12 +3456,7 @@ namespace MegabonkTogether.Services
                 return false;
             }
 
-            var players = playerManagerService.GetAllPlayers();
-            var chargers = lampsChargingPlayers.FirstOrDefault(p => p.Key == lampNetplayId).Value;
-
-            lampsChargingPlayers[lampNetplayId] = [playerManagerService.GetLocalPlayer().ConnectionId];
-
-            if (chargers != null && chargers.Any())
+            if (!AddCharger(lampsChargingPlayers, lampNetplayId, playerManagerService.GetLocalPlayer().ConnectionId))
             {
                 logger.LogInfo("Another player is already charging this lamp. Preventing re trigger.");
                 return false;
@@ -3391,11 +3472,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                var players = playerManagerService.GetAllPlayers();
-                var chargers = lampsChargingPlayers.FirstOrDefault(p => p.Key == lamp.LampNetplayId).Value;
-                lampsChargingPlayers[lamp.LampNetplayId] = [lamp.PlayerChargingId];
-
-                if (chargers != null && chargers.Any())
+                if (!AddCharger(lampsChargingPlayers, lamp.LampNetplayId, lamp.PlayerChargingId))
                 {
                     return;
                 }
@@ -3465,12 +3542,7 @@ namespace MegabonkTogether.Services
                 return false;
             }
 
-            var players = playerManagerService.GetAllPlayers();
-            var chargers = pylonChargingPlayers.FirstOrDefault(p => p.Key == pylonNetplayId).Value;
-
-            pylonChargingPlayers[pylonNetplayId].Remove(playerManagerService.GetLocalPlayer().ConnectionId);
-
-            if (chargers != null && chargers.Any())
+            if (!RemoveCharger(pylonChargingPlayers, pylonNetplayId, playerManagerService.GetLocalPlayer().ConnectionId))
             {
                 logger.LogInfo("Another player is still charging this pylon. Preventing stop trigger.");
                 return false;
@@ -3486,11 +3558,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                var players = playerManagerService.GetAllPlayers();
-                var chargers = pylonChargingPlayers.FirstOrDefault(p => p.Key == pylon.PylonNetplayId).Value;
-                pylonChargingPlayers[pylon.PylonNetplayId].Remove(pylon.PlayerChargingId);
-
-                if (chargers != null && chargers.Any())
+                if (!RemoveCharger(pylonChargingPlayers, pylon.PylonNetplayId, pylon.PlayerChargingId))
                 {
                     return;
                 }
@@ -3556,12 +3624,7 @@ namespace MegabonkTogether.Services
                 return false;
             }
 
-            var players = playerManagerService.GetAllPlayers();
-            var chargers = lampsChargingPlayers.FirstOrDefault(p => p.Key == lampNetplayId).Value;
-
-            lampsChargingPlayers[lampNetplayId].Remove(playerManagerService.GetLocalPlayer().ConnectionId);
-
-            if (chargers != null && chargers.Any())
+            if (!RemoveCharger(lampsChargingPlayers, lampNetplayId, playerManagerService.GetLocalPlayer().ConnectionId))
             {
                 logger.LogInfo("Another player is still charging this lamp. Preventing stop trigger.");
                 return false;
@@ -3577,11 +3640,7 @@ namespace MegabonkTogether.Services
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                var players = playerManagerService.GetAllPlayers();
-                var chargers = lampsChargingPlayers.FirstOrDefault(p => p.Key == lamp.LampNetplayId).Value;
-                lampsChargingPlayers[lamp.LampNetplayId].Remove(lamp.PlayerChargingId);
-
-                if (chargers != null && chargers.Any())
+                if (!RemoveCharger(lampsChargingPlayers, lamp.LampNetplayId, lamp.PlayerChargingId))
                 {
                     return;
                 }
@@ -3629,6 +3688,39 @@ namespace MegabonkTogether.Services
                 lampObj.OnTriggerExit();
                 Plugin.CAN_SEND_MESSAGES = true;
             }
+        }
+
+        public void OnLampStateChanged(uint lampNetplayId, bool isOn)
+        {
+            IGameNetworkMessage message = new LampStateChanged
+            {
+                LampNetplayId = lampNetplayId,
+                IsOn = isOn
+            };
+
+            udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
+        }
+
+        private void OnReceivedLampStateChanged(LampStateChanged changed)
+        {
+            var lamp = spawnedObjectManagerService.GetSpawnedObject(changed.LampNetplayId)?.GetComponent<BossLamp>();
+            if (lamp == null)
+            {
+                logger.LogWarning("Lamp not found when processing OnReceivedLampStateChanged.");
+                return;
+            }
+
+            Plugin.CAN_SEND_MESSAGES = false;
+            if (!changed.IsOn)
+            {
+                lamp.Deactivate();
+            }
+            else if (!lamp.isTurnedOn)
+            {
+                lamp.chargeProgress = 1f;
+                lamp.Complete();
+            }
+            Plugin.CAN_SEND_MESSAGES = true;
         }
 
         public void OnFinalBossOrbsSpawned(Orb orb)
@@ -4070,10 +4162,11 @@ namespace MegabonkTogether.Services
             {
                 IGameNetworkMessage closeMessage = new CloseEncounter
                 {
+                    HadWindow = encounterService.HadWindow
                 };
 
                 udpClientService.SendToAllClients(closeMessage, LiteNetLib.DeliveryMethod.ReliableOrdered);
-                OnCloseEncounter();
+                OnCloseEncounter(encounterService.HadWindow);
             }
 
             var allPlayersAliveIdWithout = playerManagerService.GetAllPlayersAlive().Where(p => p.ConnectionId != disconnected.ConnectionId).Select(p => p.ConnectionId).ToList();
@@ -4516,6 +4609,25 @@ namespace MegabonkTogether.Services
             }
         }
 
+        private void OnReceivedClockUpdate(ClockUpdate clock)
+        {
+            if (!HasNetplaySessionStarted() || clock.StageIndex != MapController.index || clock.IsCrypt != GameManager.Instance.isCrypt)
+            {
+                return;
+            }
+
+            MyTime.stageTimer = FollowClock(MyTime.stageTimer, clock.StageTimer);
+            MyTime.runTimer = FollowClock(MyTime.runTimer, clock.RunTimer);
+            MyTime.difficultyTimer = FollowClock(MyTime.difficultyTimer, clock.DifficultyTimer);
+            MyTime.finalSwarmTimer = FollowClock(MyTime.finalSwarmTimer, clock.FinalSwarmTimer);
+            MyTime.cryptTimer = FollowClock(MyTime.cryptTimer, clock.CryptTimer);
+        }
+
+        private static float FollowClock(float local, float host)
+        {
+            return Mathf.Abs(local - host) > MAX_CLOCK_GAP ? host : local;
+        }
+
         public void OnHatChanged(EHat eHat)
         {
             IGameNetworkMessage message = new HatChanged
@@ -4615,13 +4727,11 @@ namespace MegabonkTogether.Services
             return false;
         }
 
-        public void PlayerXpAddXp(int xp, int amount, float leftOverXp)
+        public void PlayerXpAddXp(int amount)
         {
             IGameNetworkMessage message = new AddXp
             {
-                Xp = xp,
                 Amount = amount,
-                LeftOverXp = leftOverXp,
                 OwnerId = playerManagerService.GetLocalPlayer().ConnectionId,
             };
 
@@ -4639,34 +4749,35 @@ namespace MegabonkTogether.Services
 
         private void OnReceivedAddXp(AddXp xp)
         {
-            Plugin.CAN_SEND_MESSAGES = false;
             var playerXp = GameManager.Instance.player.inventory.playerXp;
-            playerXp.xp = xp.Xp;
-            playerXp.leftOverXp = xp.LeftOverXp;
+            playerXp.xp += xp.Amount;
             playerXp.AddXp(0);
-            Plugin.CAN_SEND_MESSAGES = true;
         }
 
-        public void RewardFinished()
+        public void RewardFinished(bool hadWindow = true)
         {
+            hasReportedEncounter = true;
+
             IGameNetworkMessage message = new EncounterClosed
             {
                 OwnerId = playerManagerService.GetLocalPlayer().ConnectionId,
+                HadWindow = hadWindow,
             };
 
             var isHost = IsServerMode() ?? false;
             if (isHost)
             {
-                encounterService.AddClosedEncounterForPlayer(playerManagerService.GetLocalPlayer().ConnectionId);
+                encounterService.AddClosedEncounterForPlayer(playerManagerService.GetLocalPlayer().ConnectionId, hadWindow);
 
                 if (encounterService.IsClosable())
                 {
                     IGameNetworkMessage closeMessage = new CloseEncounter
                     {
+                        HadWindow = encounterService.HadWindow
                     };
 
                     udpClientService.SendToAllClients(closeMessage, LiteNetLib.DeliveryMethod.ReliableOrdered);
-                    OnCloseEncounter();
+                    OnCloseEncounter(encounterService.HadWindow);
                 }
             }
             else
@@ -4675,24 +4786,58 @@ namespace MegabonkTogether.Services
             }
         }
 
-        private void OnReceivedCloseEncounter(CloseEncounter close)
+        public void OnEncounterOpened()
         {
-            encounterService.Close();
-            OnCloseEncounter();
+            if (!hasReportedEncounter)
+            {
+                return;
+            }
+
+            hasReportedEncounter = false;
+            ScreenTextHelper.Clear();
+
+            var localId = playerManagerService.GetLocalPlayer().ConnectionId;
+            var isHost = IsServerMode() ?? false;
+            if (isHost)
+            {
+                encounterService.RemoveClosedEncounterForPlayer(localId);
+                return;
+            }
+
+            IGameNetworkMessage message = new EncounterReopened
+            {
+                OwnerId = localId
+            };
+            udpClientService.SendToHost(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
         }
 
-        private void OnCloseEncounter()
+        private void OnReceivedCloseEncounter(CloseEncounter close)
         {
-            if (UiManager.Instance.encounterWindows.encounterInProgress)
+            if (close.HadWindow)
             {
-                UiManager.Instance.encounterWindows.RewardFinished();
+                encounterService.Close();
             }
-            else
+
+            OnCloseEncounter(close.HadWindow);
+        }
+
+        private void OnCloseEncounter(bool hadWindow)
+        {
+            hasReportedEncounter = false;
+
+            var encounterWindows = UiManager.Instance.encounterWindows;
+            if (encounterWindows.encounterInProgress && hadWindow)
             {
-                encounterService.ClearClosedEncounters();
+                encounterWindows.RewardFinished();
+                return;
+            }
+
+            encounterService.ClearClosedEncounters();
+
+            if (!encounterWindows.encounterInProgress)
+            {
                 MyTime.Unpause();
             }
-            //EncounterWindows.A_WindowClosed.Invoke();
         }
 
         public void OnChangeGold(int amount)

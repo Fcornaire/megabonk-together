@@ -49,6 +49,16 @@ namespace MegabonkTogether.Patches
         }
 
         /// <summary>
+        /// The game always gives the max health of a level to the local player, skip others
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(PlayerHealth.OnLevelUp))]
+        public static bool OnLevelUp_Prefix(PlayerHealth __instance)
+        {
+            return !synchronizationService.HasNetplaySessionStarted() || !playerManagerService.IsRemotePlayerHealth(__instance);
+        }
+
+        /// <summary>
         /// Prevent remote inventory tick
         /// </summary>
         [HarmonyPrefix]
