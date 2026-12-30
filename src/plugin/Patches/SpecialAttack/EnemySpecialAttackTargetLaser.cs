@@ -12,6 +12,42 @@ namespace MegabonkTogether.Patches.SpecialAttack
         private static readonly IPlayerManagerService playerManagerService = Plugin.Services.GetService<IPlayerManagerService>();
 
         /// <summary>
+        /// The first direction must also point to the targeted player
+        /// </summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(nameof(EnemySpecialAttackTargetLaser.Init))]
+        public static void Init_Prefix(EnemySpecialAttackTargetLaser __instance)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return;
+            }
+            var targetId = AttackTargets.Get(__instance);
+            if (targetId.HasValue)
+            {
+                playerManagerService.AddGetNetplayerPositionRequest(targetId.Value);
+            }
+        }
+
+        /// <summary>
+        /// Remove queued request after attack is over
+        /// </summary>
+        [HarmonyPostfix]
+        [HarmonyPatch(nameof(EnemySpecialAttackTargetLaser.Init))]
+        public static void Init_Postfix(EnemySpecialAttackTargetLaser __instance)
+        {
+            if (!synchronizationService.HasNetplaySessionStarted())
+            {
+                return;
+            }
+            var targetId = AttackTargets.Get(__instance);
+            if (targetId.HasValue)
+            {
+                playerManagerService.UnqueueNetplayerPositionRequest();
+            }
+        }
+
+        /// <summary>
         /// Intercept projectile to target the correct player instead of the orignal function targeting always the local player.
         /// </summary>
         [HarmonyPrefix]
@@ -22,7 +58,7 @@ namespace MegabonkTogether.Patches.SpecialAttack
             {
                 return;
             }
-            var targetId = EnemyTargets.Get(__instance.enemy);
+            var targetId = AttackTargets.Get(__instance);
             if (targetId.HasValue)
             {
                 playerManagerService.AddGetNetplayerPositionRequest(targetId.Value);
@@ -40,7 +76,7 @@ namespace MegabonkTogether.Patches.SpecialAttack
             {
                 return;
             }
-            var targetId = EnemyTargets.Get(__instance.enemy);
+            var targetId = AttackTargets.Get(__instance);
             if (targetId.HasValue)
             {
                 playerManagerService.UnqueueNetplayerPositionRequest();

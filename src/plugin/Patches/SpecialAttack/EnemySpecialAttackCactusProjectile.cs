@@ -23,7 +23,7 @@ namespace MegabonkTogether.Patches.SpecialAttack
             {
                 return;
             }
-            var targetId = EnemyTargets.Get(__instance.enemy);
+            var targetId = AttackTargets.Get(__instance);
             if (targetId.HasValue)
             {
                 playerManagerService.AddGetNetplayerPositionRequest(targetId.Value);
@@ -41,7 +41,7 @@ namespace MegabonkTogether.Patches.SpecialAttack
             {
                 return;
             }
-            var targetId = EnemyTargets.Get(__instance.enemy);
+            var targetId = AttackTargets.Get(__instance);
             if (targetId.HasValue)
             {
                 playerManagerService.UnqueueNetplayerPositionRequest();

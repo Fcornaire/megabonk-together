@@ -215,6 +215,7 @@ namespace MegabonkTogether.Services
             //spawnedEnemies.Select(Enemy => Enemy.Value).ToList().ForEach(enemy => GameObject.Destroy(enemy.gameObject));
             spawnedEnemies.Clear();
             EnemyTargets.Clear();
+            AttackTargets.Clear();
             previousSpawnedEnemiesDelta = [];
         }
 

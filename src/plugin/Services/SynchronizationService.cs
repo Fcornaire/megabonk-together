@@ -3403,23 +3403,19 @@ namespace MegabonkTogether.Services
                 return;
             }
 
-            var targetId = EnemyTargets.Get(enemy);
-            if (targetId == null)
+            var targetId = playerManagerService.GetRandomPlayerAliveConnectionId();
+            if (!targetId.HasValue)
             {
-                logger.LogWarning("Enemy has no targetId when processing OnSpawnedEnemySpecialAttack.");
                 return;
             }
 
-
-            var rand = UnityEngine.Random.Range(0, playerManagerService.GetAllPlayersAlive().Count());
-            var randomPlayer = playerManagerService.GetAllPlayersAlive().ElementAt(rand);
-            EnemyTargets.Set(enemy, randomPlayer.ConnectionId); //Random target
+            EnemyTargets.Set(enemy, targetId.Value); //Random target
 
             IGameNetworkMessage message = new SpawnedEnemySpecialAttack
             {
                 EnemyId = enemySpawned.Key,
                 AttackName = attack.attackName,
-                TargetId = randomPlayer.ConnectionId
+                TargetId = targetId.Value
             };
 
             udpClientService.SendToAllClients(message, LiteNetLib.DeliveryMethod.ReliableOrdered);
