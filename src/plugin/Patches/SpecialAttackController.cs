@@ -28,29 +28,8 @@ namespace MegabonkTogether.Patches
                 return Plugin.CAN_ENEMY_USE_SPECIAL_ATTACK;
             }
 
-            return true;
-        }
-
-        /// <summary>
-        /// Synchronize enemy special attack 
-        /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(nameof(SpecialAttackController.UseSpecialAttack))]
-        public static void UseSpecialAttack_Postfix(SpecialAttackController __instance, EnemySpecialAttack attack)
-        {
-            if (!synchronizationService.HasNetplaySessionStarted())
-            {
-                return;
-            }
-
-            var isServer = synchronizationService.IsServerMode() ?? false;
-
-            if (!isServer)
-            {
-                return;
-            }
-
             synchronizationService.OnSpawnedEnemySpecialAttack(__instance.enemy, attack);
+            return true;
         }
     }
 }

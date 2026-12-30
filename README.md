@@ -87,6 +87,7 @@ More info at [Notable Network Changes](./NETPLAY_CHANGES.md)
 - 🗿 **Fixed errors spamming on every enemy death after a challenge shrine was used**
 - 🧹 **Fixed some errors and warnings spamming the logs**
 - 👹 **Fixed boss health bars not being the same for everybody**
+- 🎯 **Fixed boss attacks targeting different players sometimes**
 - 🚀 **Fixed big FPS drops for players who are not the host when there is a lot of on-hit items**
 
 ### v5.1.1
