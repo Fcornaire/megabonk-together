@@ -26,3 +26,7 @@ dotnet build src/plugin/MegabonkTogether.Plugin.csproj -c Release
 ## What Changes in Thunderstore Builds?
 
 Nothing more than just disabling auto update
+
+# Building for Nexus Mods
+
+Same thing with `NEXUS_BUILD` instead of `THUNDERSTORE_BUILD`

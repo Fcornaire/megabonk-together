@@ -1,3 +1,4 @@
+using MegabonkTogether.Common.Models;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 
@@ -11,6 +12,7 @@ namespace MegabonkTogether.Server.Services
         void RegisterMatchmakingQueueProvider(Func<(int shared, int regular)> provider);
         void RegisterRelaySessionsProvider(Func<int> provider);
         void RegisterClientsByCountryProvider(Func<Dictionary<string, int>> provider);
+        void RegisterClientsBySourceProvider(Func<Dictionary<ClientSource, int>> provider);
         void ClientConnected(string? ipAddress);
         void MatchCreated(bool isSharedExperience, int playerCount);
         void RunStarted(int playerCount, string mapName, int stageLevel, List<string> characters);
@@ -28,6 +30,7 @@ namespace MegabonkTogether.Server.Services
         private Func<(int shared, int regular)>? matchmakingQueueProvider;
         private Func<int>? relaySessionsProvider;
         private Func<Dictionary<string, int>>? clientsByCountryProvider;
+        private Func<Dictionary<ClientSource, int>>? clientsBySourceProvider;
         private readonly ConcurrentDictionary<string, byte> publishedCountries = new();
         private readonly ConcurrentDictionary<string, DateTime> dailyUniqueConnections = new(); //No logs !
         private int allTimeTotalConnections = 0;
@@ -49,6 +52,11 @@ namespace MegabonkTogether.Server.Services
                 "megabonk.clients_by_country",
                 GetClientsByCountry,
                 description: "Number of currently connected clients, by country code");
+
+            meter.CreateObservableGauge(
+                "megabonk.clients_by_source",
+                GetClientsBySource,
+                description: "Number of currently connected clients, by mod download source");
 
             meter.CreateObservableGauge(
                 "megabonk.daily_unique_clients",
@@ -129,6 +137,11 @@ namespace MegabonkTogether.Server.Services
             clientsByCountryProvider = provider;
         }
 
+        public void RegisterClientsBySourceProvider(Func<Dictionary<ClientSource, int>> provider)
+        {
+            clientsBySourceProvider = provider;
+        }
+
         public void MatchCreated(bool isSharedExperience, int playerCount)
         {
             matchesCreated.Add(1,
@@ -155,6 +168,14 @@ namespace MegabonkTogether.Server.Services
 
             return publishedCountries.Keys
                 .Select(country => new Measurement<int>(counts.GetValueOrDefault(country), new KeyValuePair<string, object?>("country", country)));
+        }
+
+        private IEnumerable<Measurement<int>> GetClientsBySource()
+        {
+            var counts = clientsBySourceProvider?.Invoke() ?? new Dictionary<ClientSource, int>();
+
+            return Enum.GetValues<ClientSource>()
+                .Select(source => new Measurement<int>(counts.GetValueOrDefault(source), new KeyValuePair<string, object?>("source", source.ToString())));
         }
 
         public void ClientConnected(string? ipAddress)

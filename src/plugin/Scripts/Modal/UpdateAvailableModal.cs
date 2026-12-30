@@ -8,6 +8,12 @@ namespace MegabonkTogether.Scripts.Modal
 {
     internal class UpdateAvailableModal : ModalBase
     {
+#if NEXUS
+        private const string UPDATE_SOURCE = "the Nexus Mods website";
+#else
+        private const string UPDATE_SOURCE = "Thunderstore mod manager or Github if SteamDeck/Proton";
+#endif
+
         private CustomButton updateButton;
         private CustomButton closeButton;
         private readonly IAutoUpdaterService autoUpdaterService = Plugin.Services.GetService<IAutoUpdaterService>();
@@ -63,7 +69,7 @@ namespace MegabonkTogether.Scripts.Modal
             var text = textObj.AddComponent<TextMeshProUGUI>();
             if (isCustomBuild)
             {
-                text.text = $"Megabonk together Version {autoUpdaterService.GetDownloadedVersion()}\nis available!\nPlease update through Thunderstore mod manager or Github if SteamDeck/Proton.";
+                text.text = $"Megabonk together Version {autoUpdaterService.GetDownloadedVersion()}\nis available!\nPlease update through {UPDATE_SOURCE}.";
             }
             else
             {

@@ -1,4 +1,8 @@
-﻿using BepInEx.Logging;
+﻿#if !THUNDERSTORE && !PROTON && !NEXUS
+#define AUTO_UPDATE
+#endif
+
+using BepInEx.Logging;
 using MegabonkTogether.Services;
 using System;
 using System.Diagnostics;
@@ -52,7 +56,9 @@ namespace MegabonkTogether.Common
 
     public class AutoUpdaterService : IAutoUpdaterService
     {
+#if AUTO_UPDATE
         private const string UPDATE_FILE_PREFIX = ".update_download_";
+#endif
         private static readonly TimeSpan UPDATE_CHECK_COOLDOWN = TimeSpan.FromMinutes(5);
 
         private const string GITHUB_OWNER = "Fcornaire";
@@ -72,9 +78,11 @@ namespace MegabonkTogether.Common
 #elif PROTON
         private bool isCustomBuild = true;
         private string buildType = "Proton";
+#elif NEXUS
+        private bool isCustomBuild = true;
+        private string buildType = "Nexus Mods";
 #else
         private bool isCustomBuild = false;
-        private string buildType = "Standard";
 #endif
 
         public AutoUpdaterService(ManualLogSource logger)
@@ -170,20 +178,19 @@ namespace MegabonkTogether.Common
                 {
                     logger.LogInfo($"New version available: {latestRelease.TagName} (current: {currentVersion})");
 
-                    if (isCustomBuild)
-                    {
-                        logger.LogInfo($"{buildType} build detected - update download is disabled. Please update through {buildType}.");
-                        isUpdateAvailable = true;
-                        downloadedVersion = latestRelease.TagName;
-                        return true;
-                    }
-
+#if AUTO_UPDATE
                     isUpdateAvailable = await PrepareUpdate(latestRelease);
                     if (isUpdateAvailable)
                     {
                         downloadedVersion = latestRelease.TagName;
                     }
                     return isUpdateAvailable;
+#else
+                    logger.LogInfo($"{buildType} build detected, update through {buildType}");
+                    isUpdateAvailable = true;
+                    downloadedVersion = latestRelease.TagName;
+                    return true;
+#endif
                 }
                 else
                 {
@@ -231,12 +238,12 @@ namespace MegabonkTogether.Common
             }
         }
 
+#if AUTO_UPDATE
         private async Task<bool> PrepareUpdate(GitHubRelease release)
         {
             try
             {
-                var asset = release.Assets.FirstOrDefault(a =>
-                    Regex.IsMatch(a.Name ?? string.Empty, @"^Megabonk\-Together\-\d+\.\d+\.\d+\.zip$", RegexOptions.IgnoreCase)); //this should pick Megabonk-Together-X.Y.Z.zip
+                var asset = release.Assets.FirstOrDefault(a => Regex.IsMatch(a.Name ?? string.Empty, @"^Megabonk\-Together\-\d+\.\d+\.\d+\.zip$", RegexOptions.IgnoreCase));
 
                 if (asset == null)
                 {
@@ -267,6 +274,7 @@ namespace MegabonkTogether.Common
                 return false;
             }
         }
+#endif
 
         public async Task EnsureChangelogExists(string version, string pluginDirectory)
         {
@@ -278,6 +286,7 @@ namespace MegabonkTogether.Common
                 return;
             }
 
+#if !NEXUS
             try
             {
                 logger.LogInfo($"Fetching CHANGELOG.toml from GitHub for version {version}...");
@@ -315,10 +324,13 @@ namespace MegabonkTogether.Common
             {
                 logger.LogWarning($"Failed to fetch CHANGELOG.toml: {ex.Message}");
             }
+#endif
         }
 
+#if AUTO_UPDATE
         /// <summary>
         /// I think mod site are flagging the bat, so we will generate it on the fly and they can leave me alone
+        /// Future me: they got me, its joeover (long live Github)
         /// </summary>
         private void GenerateUpdaterBatchFile(string pluginDirectory, string version)
         {
@@ -476,15 +488,11 @@ namespace MegabonkTogether.Common
 
             }
         }
+#endif
 
         public void LaunchUpdaterOnExit(string pluginDirectory)
         {
-            if (isCustomBuild)
-            {
-                logger.LogInfo($"{buildType} build - updater launch is disabled");
-                return;
-            }
-
+#if AUTO_UPDATE
             try
             {
                 logger.LogInfo("=== Updater ===");
@@ -543,6 +551,9 @@ namespace MegabonkTogether.Common
             {
                 logger.LogError($"Error in LaunchUpdaterOnExit: {ex}");
             }
+#else
+            logger.LogInfo($"{buildType} build, updater disabled");
+#endif
         }
     }
 }

@@ -25,6 +25,15 @@
     <DefineConstants>$(DefineConstants);PROTON</DefineConstants>
   </PropertyGroup>
 
+  <!-- Define NEXUS when NEXUS_BUILD environment variable is set (For Nexus Mods builds) -->
+  <PropertyGroup Condition=" '$(NEXUS_BUILD)' == 'true' ">
+    <DefineConstants>$(DefineConstants);NEXUS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition=" '$(Configuration)' == 'Release' ">
+    <Compile Remove="Scripts\InputHandler.cs" />
+  </ItemGroup>
+
 	<PropertyGroup>
 		<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
 	</PropertyGroup>

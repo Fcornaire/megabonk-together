@@ -68,7 +68,7 @@ namespace MegabonkTogether.Services
         private async Task ConnectRandomAsync(string serverUrl, uint rdvServerPort, NetworkHandler networkHandler)
         {
             var enabledSharedExperience = ModConfig.EnabledSharedExperience.Value;
-            var uri = new System.Uri($"{serverUrl}/ws?random&enabledSharedExperience={enabledSharedExperience}");
+            var uri = new System.Uri($"{serverUrl}/ws?random&source={BuildSource.Current}&enabledSharedExperience={enabledSharedExperience}");
 
             await ws.ConnectAsync(uri, token);
             networkHandler.OnConnectedToMatchMaker();
@@ -116,7 +116,7 @@ namespace MegabonkTogether.Services
             var role = Plugin.Instance.Mode.Role;
             var code = Plugin.Instance.Mode.RoomCode;
             var enabledSharedExperience = ModConfig.EnabledSharedExperience.Value;
-            var uri = new System.Uri($"{serverUrl}/ws?friendlies&role={role}&code={code}&name={ModConfig.PlayerName.Value}&enabledSharedExperience={enabledSharedExperience}");
+            var uri = new System.Uri($"{serverUrl}/ws?friendlies&source={BuildSource.Current}&role={role}&code={code}&name={ModConfig.PlayerName.Value}&enabledSharedExperience={enabledSharedExperience}");
 
             await ws.ConnectAsync(uri, token);
             networkHandler.OnConnectedToMatchMaker();

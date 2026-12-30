@@ -40,6 +40,7 @@ namespace MegabonkTogether.Server.Services
             this.rendezVousServer = rendezVousServer;
             this.clientCountries = clientCountries;
             metricsService.RegisterConnectedClientsProvider(() => clients.Count);
+            metricsService.RegisterClientsBySourceProvider(() => clients.Values.GroupBy(c => c.Source).ToDictionary(group => group.Key, group => group.Count()));
             metricsService.RegisterLobbiesProvider(() =>
             {
                 var shared = randomMatchHosts.Values.Count(isShared => isShared) + friendliesLobbies.Values.Count(l => l.Host.EnabledSharedExperience);
@@ -128,7 +129,7 @@ namespace MegabonkTogether.Server.Services
             }
         }
 
-        public async Task HandleRandomClientAsync(WebSocket ws, string? remoteAddress, int remoteWSPort, bool enabledSharedExperience, CancellationToken token)
+        public async Task HandleRandomClientAsync(WebSocket ws, string? remoteAddress, int remoteWSPort, bool enabledSharedExperience, ClientSource source, CancellationToken token)
         {
             var id = ConnectionIdPool.NewId();
             clientCountries.Add(id, remoteAddress);
@@ -140,7 +141,8 @@ namespace MegabonkTogether.Server.Services
                 QueueId = "random",
                 Id = id,
                 Label = label,
-                EnabledSharedExperience = enabledSharedExperience
+                EnabledSharedExperience = enabledSharedExperience,
+                Source = source
             };
 
             clients[id] = client;
@@ -229,6 +231,7 @@ namespace MegabonkTogether.Server.Services
             string code,
             string name,
             bool enabledSharedExperience,
+            ClientSource source,
             CancellationToken token)
         {
             var id = ConnectionIdPool.NewId();
@@ -249,7 +252,8 @@ namespace MegabonkTogether.Server.Services
                 Label = label,
                 Role = role,
                 Name = name,
-                EnabledSharedExperience = enabledSharedExperience
+                EnabledSharedExperience = enabledSharedExperience,
+                Source = source
             };
 
             clients[id] = client;

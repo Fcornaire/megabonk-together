@@ -12,5 +12,6 @@ namespace MegabonkTogether.Server.Models
         public string Name { get; internal set; }
         public string Label { get; set; } = "";
         public bool EnabledSharedExperience { get; internal set; } = false;
+        public ClientSource Source { get; set; }
     }
 }

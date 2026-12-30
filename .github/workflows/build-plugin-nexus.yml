@@ -1,0 +1,61 @@
+name: Build and Publish to Nexus Mods
+
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish-nexus:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: "6.0.x"
+
+      - name: Set version from tag
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/}
+          VERSION=${VERSION#v}
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "ARCHIVE_NAME=Megabonk-Together-Nexus-${VERSION}.zip" >> $GITHUB_ENV
+
+      - name: Restore
+        run: dotnet restore src/plugin/MegabonkTogether.Plugin.csproj
+
+      - name: Build with NEXUS flag
+        run: dotnet build src/plugin/MegabonkTogether.Plugin.csproj --configuration Release --no-restore
+        env:
+          NEXUS_BUILD: "true"
+
+      - name: Create zip
+        run: |
+          OUTPUT_DIR="src/plugin/bin/Release/net6.0"
+          mkdir -p artifacts/MegabonkTogether
+          cp "$OUTPUT_DIR"/*.dll "$OUTPUT_DIR"/*.pdb "$OUTPUT_DIR/CHANGELOG.toml" artifacts/MegabonkTogether/
+          (cd artifacts && zip -r "$ARCHIVE_NAME" MegabonkTogether)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE_NAME }}
+          path: artifacts/${{ env.ARCHIVE_NAME }}
+
+      - name: Publish to Nexus Mods
+        uses: Nexus-Mods/upload-action@v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: ${{ vars.NEXUSMODS_FILE_ID }}
+          filename: artifacts/${{ env.ARCHIVE_NAME }}
+          version: ${{ env.VERSION }}
+          display_name: Megabonk Together
+          archive_existing_version: "true"
+          update_mod_version: "true"

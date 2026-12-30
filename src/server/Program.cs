@@ -69,12 +69,17 @@ app.MapWhen(context => context.Request.Path.StartsWithSegments("/ws"), wsApp =>
 
             var enabledSharedExperience = bool.Parse(query["enabledSharedExperience"].ToString());
 
+            var source = Enum.TryParse<ClientSource>(query["source"].ToString(), out var parsedSource) && Enum.IsDefined(parsedSource)
+                ? parsedSource
+                : ClientSource.Unknown;
+
             if (query.ContainsKey("random"))
             {
                 await handler.HandleRandomClientAsync(webSocket,
                     context.Connection.RemoteIpAddress?.ToString(),
                     context.Connection.RemotePort,
                     enabledSharedExperience,
+                    source,
                     cts.Token);
             }
             else if (query.ContainsKey("friendlies"))
@@ -90,6 +95,7 @@ app.MapWhen(context => context.Request.Path.StartsWithSegments("/ws"), wsApp =>
                     code,
                     name,
                     enabledSharedExperience,
+                    source,
                     cts.Token);
             }
             else
