@@ -10,6 +10,8 @@ namespace MegabonkTogether.Scripts.Modal
     {
 #if NEXUS
         private const string UPDATE_SOURCE = "the Nexus Mods website";
+#elif GAMEBANANA
+        private const string UPDATE_SOURCE = "the GameBanana website";
 #else
         private const string UPDATE_SOURCE = "Thunderstore mod manager or Github if SteamDeck/Proton";
 #endif
