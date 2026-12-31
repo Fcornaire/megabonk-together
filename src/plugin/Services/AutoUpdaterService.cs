@@ -1,4 +1,4 @@
-﻿#if !THUNDERSTORE && !PROTON && !NEXUS
+﻿#if !THUNDERSTORE && !PROTON && !NEXUS && !GAMEBANANA
 #define AUTO_UPDATE
 #endif
 
@@ -81,6 +81,9 @@ namespace MegabonkTogether.Common
 #elif NEXUS
         private bool isCustomBuild = true;
         private string buildType = "Nexus Mods";
+#elif GAMEBANANA
+        private bool isCustomBuild = true;
+        private string buildType = "GameBanana";
 #else
         private bool isCustomBuild = false;
 #endif
@@ -286,7 +289,7 @@ namespace MegabonkTogether.Common
                 return;
             }
 
-#if !NEXUS
+#if !NEXUS && !GAMEBANANA
             try
             {
                 logger.LogInfo($"Fetching CHANGELOG.toml from GitHub for version {version}...");

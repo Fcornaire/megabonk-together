@@ -30,6 +30,11 @@
     <DefineConstants>$(DefineConstants);NEXUS</DefineConstants>
   </PropertyGroup>
 
+  <!-- Define GAMEBANANA when GAMEBANANA_BUILD environment variable is set (For GameBanana builds) -->
+  <PropertyGroup Condition=" '$(GAMEBANANA_BUILD)' == 'true' ">
+    <DefineConstants>$(DefineConstants);GAMEBANANA</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup Condition=" '$(Configuration)' == 'Release' ">
     <Compile Remove="Scripts\InputHandler.cs" />
   </ItemGroup>

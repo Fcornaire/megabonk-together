@@ -1,0 +1,54 @@
+name: Build for GameBanana
+
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-gamebanana:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: "6.0.x"
+
+      - name: Set version from tag
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/}
+          VERSION=${VERSION#v}
+          echo "ARCHIVE_NAME=Megabonk-Together-GameBanana-${VERSION}" >> $GITHUB_ENV
+
+      - name: Restore
+        run: dotnet restore src/plugin/MegabonkTogether.Plugin.csproj
+
+      - name: Build with GAMEBANANA flag
+        run: dotnet build src/plugin/MegabonkTogether.Plugin.csproj --configuration Release --no-restore
+        env:
+          GAMEBANANA_BUILD: "true"
+
+      - name: Prepare files
+        run: |
+          OUTPUT_DIR="src/plugin/bin/Release/net6.0"
+          mkdir -p artifacts/MegabonkTogether
+          cp "$OUTPUT_DIR"/*.dll "$OUTPUT_DIR"/*.pdb "$OUTPUT_DIR/CHANGELOG.toml" artifacts/MegabonkTogether/
+
+      - name: Upload artifact
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE_NAME }}
+          path: artifacts
+          if-no-files-found: error
+
+      - name: Remind the manual upload
+        run: |
+          echo "Download [the zip](${{ steps.upload.outputs.artifact-url }}) and add it [mod page](https://gamebanana.com/mods/edit/643408)" >> "$GITHUB_STEP_SUMMARY"
